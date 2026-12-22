@@ -15,9 +15,31 @@ internal sealed class Countdown(AppSettings settings)
     public bool Start(TimeSpan duration, DateTime now)
     {
         if (duration <= TimeSpan.Zero || duration > TimeSpan.FromDays(1)) return false;
+        Cancel();
         settings.TimerMinutes = duration.TotalMinutes;
         settings.TimerPausedRemaining = null;
         settings.TimerEndsAtUtc = now + duration;
+        return true;
+    }
+
+    public string Phase => settings.FocusRound is >= 1 and <= 4
+        ? $"{(settings.OnBreak ? "Break" : "Focus")} {settings.FocusRound}/4" : "";
+
+    public void StartFocus(DateTime now) => StartPhase(1, false, now);
+
+    private void StartPhase(int round, bool rest, DateTime now)
+    {
+        var minutes = rest ? settings.BreakMinutes : settings.WorkMinutes;
+        Start(TimeSpan.FromMinutes(Math.Clamp(minutes, 1, 120)), now);
+        settings.FocusRound = round;
+        settings.OnBreak = rest;
+    }
+
+    // Advance only while running. Expired timers restored at launch are cleared silently.
+    public bool AdvanceFocus(DateTime now)
+    {
+        if (!Active || Remaining(now) > TimeSpan.Zero || settings.FocusRound is < 1 or >= 4) return false;
+        StartPhase(settings.FocusRound + (settings.OnBreak ? 1 : 0), !settings.OnBreak, now);
         return true;
     }
 
@@ -40,6 +62,8 @@ internal sealed class Countdown(AppSettings settings)
 
     public void Cancel()
     {
+        settings.FocusRound = 0;
+        settings.OnBreak = false;
         settings.TimerEndsAtUtc = null;
         settings.TimerPausedRemaining = null;
     }

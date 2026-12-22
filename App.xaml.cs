@@ -25,6 +25,9 @@ public partial class App : System.Windows.Application
         };
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("Show/Hide Island", null, (_, _) => island.ToggleIsland());
+        menu.Items.Add("Settings", null, (_, _) => island.OpenDashboard());
+        menu.Items.Add("File shelf", null, (_, _) => island.OpenShelf());
+        menu.Items.Add("Start focus session", null, (_, _) => island.StartFocus());
         menu.Items.Add("Preview notification", null, (_, _) => island.PreviewNotification());
         var timerMenu = new System.Windows.Forms.ToolStripMenuItem("Timer");
         foreach (int m in new[] { 1, 5, 10, 15, 25, 30, 45, 60 })

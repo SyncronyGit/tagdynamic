@@ -16,6 +16,7 @@ public sealed class NotificationService : IDisposable
     private readonly CancellationTokenSource stop = new();
     private UserNotificationListener? listener;
     private bool started;
+    public volatile bool Visible;
 
     public void Dispose()
     {
@@ -72,7 +73,7 @@ public sealed class NotificationService : IDisposable
     {
         try
         {
-            if (stop.IsCancellationRequested || e.ChangeKind != UserNotificationChangedKind.Added) return;
+            if (!Visible || stop.IsCancellationRequested || e.ChangeKind != UserNotificationChangedKind.Added) return;
             var n = sender.GetNotification(e.UserNotificationId);
             if (n == null) return;
             lock (gate)
@@ -108,7 +109,7 @@ public sealed class NotificationService : IDisposable
                         if (seen.Count > 500) seen.Clear();
                     }
                     if (dup) continue;
-                    if (!baselined) continue; // first pass: baseline, don't dump history
+                    if (!Visible || !baselined) continue; // first pass: baseline, don't dump history
                     fresh++;
                     ParseAndEmit(n);
                 }
@@ -161,7 +162,8 @@ public sealed class NotificationService : IDisposable
             }
             catch (Exception ex) { Dbg.Log("uia watchers failed: " + ex.Message); }
 
-            while (!stop.Token.WaitHandle.WaitOne(1200)) ScanTopLevel();
+            while (!stop.Token.WaitHandle.WaitOne(1200))
+                if (Visible) ScanTopLevel();
         }
         finally
         {
@@ -176,7 +178,7 @@ public sealed class NotificationService : IDisposable
     {
         try
         {
-            if (stop.IsCancellationRequested || sender is not AutomationElement el) return;
+            if (!Visible || stop.IsCancellationRequested || sender is not AutomationElement el) return;
             // Read on a worker thread after a beat: content populates just after open.
             _ = Task.Run(async () =>
             {
@@ -192,7 +194,7 @@ public sealed class NotificationService : IDisposable
     {
         try
         {
-            if (stop.IsCancellationRequested) return false;
+            if (!Visible || stop.IsCancellationRequested) return false;
             string cls;
             System.Windows.Rect rect;
             try
