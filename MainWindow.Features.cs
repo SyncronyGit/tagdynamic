@@ -18,33 +18,48 @@ public partial class MainWindow
     private readonly DispatcherTimer volumeTimeout = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly DispatcherTimer frames = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromDays(1) };
-    private readonly DispatcherTimer micTimer = new() { Interval = TimeSpan.FromSeconds(3) };
-    private readonly Bar[] bars = new Bar[8];
+    private MicrophoneMonitor? microphone;
+    private readonly ScaleTransform[] bars = new ScaleTransform[8];
     private readonly SolidColorBrush accent = new();
     private CancellationTokenSource? updateRequest, lyricRequest;
     private TimedLyrics? lyrics;
     private string? lyricKey;
     private SettingsWindow? dashboard;
     private FileShelf? shelf;
-    private bool checkingMic, closed;
+    private bool closed;
     private static AppSettings Options => SettingsStore.Current;
 
     private void InitializeFeatures()
     {
         for (int i = 0; i < bars.Length; i++)
         {
-            bars[i] = new Bar { Width = 3, Height = 2, RadiusX = 1.5, RadiusY = 1.5,
-                Margin = new Thickness(1, 0, 1, 0), VerticalAlignment = VerticalAlignment.Center, Fill = accent };
-            Equalizer.Children.Add(bars[i]);
+            // Render transforms keep audio frames out of WPF measure/arrange.
+            bars[i] = new ScaleTransform(1, 0.125);
+            Equalizer.Children.Add(new Bar { Width = 3, Height = 16, RadiusX = 1.5, RadiusY = 1.5,
+                RenderTransformOrigin = new System.Windows.Point(0.5, 0.5), RenderTransform = bars[i],
+                Margin = new Thickness(1, 0, 1, 0), VerticalAlignment = VerticalAlignment.Center, Fill = accent });
         }
         frames.Tick += (_, _) =>
         {
             Span<float> levels = stackalloc float[8];
             audio.Bands.Read(levels);
+            bool quiet = true;
             for (int i = 0; i < bars.Length; i++)
-                bars[i].Height = Math.Max(2 + levels[i] * 14, bars[i].Height * 0.78);
+            {
+                double next = Math.Max(0.125 + levels[i] * 0.875, bars[i].ScaleY * 0.78);
+                if (next != bars[i].ScaleY) bars[i].ScaleY = next;
+                if (next > 0.125) quiet = false;
+            }
+            // Back off while playback is silent or the endpoint is unavailable.
+            int period = quiet ? 125 : 50;
+            if (frames.Interval.TotalMilliseconds != period)
+                frames.Interval = TimeSpan.FromMilliseconds(period);
         };
-        MusicView.IsVisibleChanged += (_, _) => SyncAudio();
+        MusicView.IsVisibleChanged += (_, _) =>
+        {
+            SyncAudio();
+            if (!MusicView.IsVisible) StopProgress();
+        };
         audio.VolumeChanged += ShowVolume;
         PillWrap.PreviewMouseWheel += (_, e) =>
         {
@@ -53,7 +68,6 @@ public partial class MainWindow
             e.Handled = true;
         };
         volumeTimeout.Tick += (_, _) => { volumeTimeout.Stop(); VolumeRow.Visibility = Visibility.Collapsed; };
-        micTimer.Tick += async (_, _) => await CheckMicAsync();
         alerts.Changed += (title, detail) => DeviceNotice(title, detail);
         SystemEvents.PowerModeChanged += PowerChanged;
         updateTimer.Tick += async (_, _) => await CheckUpdatesAsync();
@@ -80,9 +94,23 @@ public partial class MainWindow
         bool enabled = Options.IslandEnabled;
         alerts.Bluetooth(enabled && Options.BluetoothAlerts);
         Dispatcher.InvokeAsync(() => { if (!closed) alerts.CheckPower(Options.IslandEnabled && Options.BatteryAlerts); });
-        micTimer.IsEnabled = enabled && Options.MicIndicator;
-        if (!micTimer.IsEnabled) MicBadge.Visibility = Visibility.Collapsed;
-        else _ = CheckMicAsync();
+        if (!enabled || !Options.MicIndicator)
+        {
+            microphone?.Dispose();
+            microphone = null;
+            MicBadge.Visibility = Visibility.Collapsed;
+        }
+        else if (microphone == null)
+        {
+            MicrophoneMonitor? source = null;
+            source = new MicrophoneMonitor(active => Dispatcher.InvokeAsync(() =>
+            {
+                if (closed || microphone != source) return;
+                MicBadge.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+                if (active) ShowPopup();
+            }));
+            microphone = source;
+        }
         if (!Options.CheckUpdates)
         {
             updateTimer.Stop();
@@ -119,23 +147,13 @@ public partial class MainWindow
         volumeTimeout.Start();
     }
 
-    private async Task CheckMicAsync()
-    {
-        if (checkingMic || closed) return;
-        checkingMic = true;
-        try
-        {
-            bool active = await Task.Run(AudioMonitor.MicrophoneActive);
-            if (closed || !micTimer.IsEnabled) return;
-            bool changed = active != (MicBadge.Visibility == Visibility.Visible);
-            MicBadge.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-            if (changed && active && CanShow()) ShowPopup();
-        }
-        finally { checkingMic = false; }
-    }
-
     private void PowerChanged(object sender, PowerModeChangedEventArgs e) =>
-        Dispatcher.InvokeAsync(() => { if (!closed) alerts.CheckPower(Options.IslandEnabled && Options.BatteryAlerts); });
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (closed) return;
+            if (e.Mode == PowerModes.Resume) UpdateClock();
+            alerts.CheckPower(Options.IslandEnabled && Options.BatteryAlerts);
+        });
 
     private void DeviceNotice(string title, string text)
     {
@@ -171,6 +189,7 @@ public partial class MainWindow
         lyricKey = key;
         lyricRequest?.Cancel();
         lyrics = null;
+        progressTick.Stop();
         LyricLine.Visibility = Visibility.Collapsed;
         if (key != null && track != null) _ = LoadLyricsAsync(track);
     }
@@ -186,7 +205,7 @@ public partial class MainWindow
             lyrics = found;
             LyricLine.Visibility = Visibility.Visible;
             LyricLine.Text = found.At(shown);
-            if (MusicView.IsVisible) MorphToContent();
+            if (MusicView.IsVisible) { UpdateProgressText(); MorphToContent(); }
         }
         catch (Exception ex) { Dbg.Log(ex.GetType().Name); }
         finally { if (lyricRequest == request) lyricRequest = null; }
@@ -217,7 +236,7 @@ public partial class MainWindow
         if (color.R + color.G + color.B < 310)
             color = Color.FromRgb((byte)(80 + color.R * 0.68), (byte)(80 + color.G * 0.68), (byte)(80 + color.B * 0.68));
         accent.Color = color;
-        Progress.Foreground = SrcText.Foreground = accent;
+        Progress.Background = SrcText.Foreground = accent;
         PillGlow.BorderBrush = accent;
         PillGlow.Effect = !FastAnims && Options.AlbumColors && track?.Art != null && Options.Theme != "Minimal"
             ? new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 9, Color = color, ShadowDepth = 0, Opacity = 0.8 }
@@ -270,9 +289,10 @@ public partial class MainWindow
         closed = true;
         SystemEvents.PowerModeChanged -= PowerChanged;
         SystemEvents.DisplaySettingsChanged -= DisplaysChanged;
+        SystemEvents.TimeChanged -= TimeChanged;
         updateTimer.Stop();
         frames.Stop();
-        micTimer.Stop();
+        microphone?.Dispose();
         volumeTimeout.Stop();
         updateRequest?.Cancel();
         lyricRequest?.Cancel();

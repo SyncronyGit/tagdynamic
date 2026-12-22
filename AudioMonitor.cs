@@ -10,15 +10,18 @@ internal sealed class AudioMonitor : IMMNotificationClient, IDisposable
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     private MMDeviceEnumerator? devices;
     private MMDevice? output;
+    private Task captureWork = Task.CompletedTask;
     private WasapiLoopbackCapture? capture;
+    private int generation;
     private bool visualize;
     public Spectrum Bands { get; } = new();
     public event Action<float, bool>? VolumeChanged;
 
     public void Configure(bool enabled, bool showSpectrum)
     {
-        visualize = showSpectrum;
+        if (enabled && devices != null && visualize == showSpectrum) return;
         if (!enabled) { Dispose(); return; }
+        visualize = showSpectrum;
         if (devices == null)
         {
             try
@@ -29,7 +32,7 @@ internal sealed class AudioMonitor : IMMNotificationClient, IDisposable
             catch (Exception ex) { Dbg.Log(ex.Message); }
             Reconnect();
         }
-        else UpdateCapture();
+        else QueueCapture(visualize && output != null);
     }
 
     private void Reconnect()
@@ -40,7 +43,7 @@ internal sealed class AudioMonitor : IMMNotificationClient, IDisposable
         {
             output = devices.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
             output.AudioEndpointVolume.OnVolumeNotification += OnVolume;
-            UpdateCapture();
+            if (visualize) QueueCapture(true);
         }
         catch (Exception ex) { Dbg.Log(ex.Message); }
     }
@@ -59,13 +62,26 @@ internal sealed class AudioMonitor : IMMNotificationClient, IDisposable
         catch (Exception ex) { Dbg.Log(ex.Message); }
     }
 
-    private void UpdateCapture()
+    private void QueueCapture(bool start)
     {
-        if (!visualize) { StopCapture(); return; }
-        if (output == null || capture != null) return;
+        // WASAPI startup and Dispose (which joins the capture thread) can
+        // block for an audio buffer. Serialize them away from the WPF thread.
+        int request = Interlocked.Increment(ref generation);
+        captureWork = captureWork.ContinueWith(_ =>
+        {
+            if (request != Volatile.Read(ref generation)) return;
+            StopCapture();
+            if (start) StartCapture();
+        }, TaskScheduler.Default);
+    }
+
+    private void StartCapture()
+    {
         try
         {
-            var loop = new WasapiLoopbackCapture(output);
+            using var enumerator = new MMDeviceEnumerator();
+            using var endpoint = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            var loop = new WasapiLoopbackCapture(endpoint);
             var format = loop.WaveFormat;
             int step = format.BlockAlign;
             if (format.BitsPerSample != 32 || format.Encoding != WaveFormatEncoding.IeeeFloat)
@@ -73,6 +89,7 @@ internal sealed class AudioMonitor : IMMNotificationClient, IDisposable
                 loop.Dispose();
                 return;
             }
+            Bands.Reset();
             loop.DataAvailable += (_, e) =>
             {
                 for (int i = 0; i + step <= e.BytesRecorded; i += step)
@@ -95,29 +112,6 @@ internal sealed class AudioMonitor : IMMNotificationClient, IDisposable
         try { old?.Dispose(); } catch (Exception ex) { Dbg.Log(ex.Message); }
     }
 
-    // Only inspect Windows capture session state. Never open an input stream.
-    public static bool MicrophoneActive()
-    {
-        try
-        {
-            using var enumerator = new MMDeviceEnumerator();
-            foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
-            {
-                using (device)
-                {
-                    var sessions = device.AudioSessionManager.Sessions;
-                    for (int i = 0; i < sessions.Count; i++)
-                    {
-                        using var session = sessions[i];
-                        if (session.State == AudioSessionState.AudioSessionStateActive) return true;
-                    }
-                }
-            }
-        }
-        catch (Exception ex) { Dbg.Log(ex.Message); }
-        return false;
-    }
-
     public void OnDefaultDeviceChanged(DataFlow flow, Role role, string id)
     {
         if (flow == DataFlow.Render && role == Role.Multimedia) dispatcher.InvokeAsync(Reconnect);
@@ -129,7 +123,7 @@ internal sealed class AudioMonitor : IMMNotificationClient, IDisposable
 
     private void Disconnect()
     {
-        StopCapture();
+        if (output != null && visualize) QueueCapture(false);
         if (output == null) return;
         try { output.AudioEndpointVolume.OnVolumeNotification -= OnVolume; output.Dispose(); }
         catch (Exception ex) { Dbg.Log(ex.Message); }
@@ -139,6 +133,7 @@ internal sealed class AudioMonitor : IMMNotificationClient, IDisposable
     public void Dispose()
     {
         Disconnect();
+        visualize = false;
         try { devices?.UnregisterEndpointNotificationCallback(this); devices?.Dispose(); }
         catch (Exception ex) { Dbg.Log(ex.Message); }
         devices = null;

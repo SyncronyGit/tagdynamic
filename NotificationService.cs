@@ -16,12 +16,49 @@ public sealed class NotificationService : IDisposable
     private readonly CancellationTokenSource stop = new();
     private UserNotificationListener? listener;
     private bool started;
-    public volatile bool Visible;
+    private readonly object visibilityGate = new();
+    private volatile bool visible;
+    private bool watching;
+    private UserNotificationListener? pollingSource;
+    private CancellationTokenSource? polling;
+
+    // Only an open island displays Windows notifications. Release the UIA worker
+    // and stop history reads entirely between popup sessions.
+    public bool Visible
+    {
+        get => visible;
+        set
+        {
+            lock (visibilityGate)
+            {
+                if (visible == value) return;
+                visible = value;
+                if (value) EnsureWatcher();
+                Monitor.PulseAll(visibilityGate);
+            }
+            UpdatePolling();
+        }
+    }
+
+    private void UpdatePolling()
+    {
+        polling?.Cancel();
+        polling?.Dispose();
+        polling = null;
+        if (Visible && pollingSource is { } source && !stop.IsCancellationRequested)
+        {
+            polling = new CancellationTokenSource();
+            var token = polling.Token;
+            _ = Task.Run(() => PollLoop(source, token), token);
+        }
+    }
 
     public void Dispose()
     {
         if (stop.IsCancellationRequested) return;
         stop.Cancel();
+        lock (visibilityGate) Monitor.PulseAll(visibilityGate);
+        UpdatePolling();
         if (listener != null)
         {
             try { listener.NotificationChanged -= OnChanged; }
@@ -50,19 +87,24 @@ public sealed class NotificationService : IDisposable
                 catch (Exception ex)
                 {
                     Dbg.Log("event subscribe failed, using poll fallback: " + ex.ToString().Split('\n')[0]);
-                    _ = Task.Run(() => PollLoop(source));
+                    pollingSource = source;
+                    UpdatePolling();
                 }
             }
         }
         catch (Exception ex) { Dbg.Log("UserNotificationListener failed: " + ex.ToString()); }
 
-        // Path 2: watch toast popup windows via UI Automation. No special
-        // access required; works for any unpackaged desktop app.
-        // Two halves: event watcher (instant) + 1.2 s top-level snapshot poll
-        // (catches toasts whose open event we missed, or windows the shell reuses).
-        if (!stop.IsCancellationRequested)
-            _ = Task.Factory.StartNew(WatchToasts, CancellationToken.None,
-                TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        lock (visibilityGate) EnsureWatcher();
+    }
+
+    // Called under visibilityGate. Do not hold a worker thread, UI Automation
+    // subscriptions or a window scan timer while the island is hidden.
+    private void EnsureWatcher()
+    {
+        if (!started || watching || !Visible || stop.IsCancellationRequested) return;
+        watching = true;
+        _ = Task.Factory.StartNew(WatchToasts, CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     // ---------- Path 1: UserNotificationListener ----------
@@ -87,21 +129,21 @@ public sealed class NotificationService : IDisposable
     }
 
     // ---------- Path 1b: poll fallback (event subscription needs package identity) ----------
-    private async Task PollLoop(UserNotificationListener listener)
+    private async Task PollLoop(UserNotificationListener listener, CancellationToken token)
     {
         bool baselined = false;
-        while (!stop.IsCancellationRequested)
+        while (!token.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(3000, stop.Token);
+                if (baselined) await Task.Delay(3000, token);
                 IReadOnlyList<UserNotification> list;
                 try { list = await listener.GetNotificationsAsync(NotificationKinds.Toast); }
                 catch (Exception ex) { Dbg.Log("poll query failed: " + ex.ToString().Split('\n')[0]); return; }
                 int fresh = 0;
                 foreach (var n in list)
                 {
-                    if (stop.IsCancellationRequested) return;
+                    if (token.IsCancellationRequested) return;
                     bool dup;
                     lock (gate)
                     {
@@ -153,7 +195,6 @@ public sealed class NotificationService : IDisposable
         var changed = new StructureChangedEventHandler(OnWindowOpened);
         try
         {
-            if (stop.IsCancellationRequested) return;
             try
             {
                 var root = AutomationElement.RootElement;
@@ -162,8 +203,15 @@ public sealed class NotificationService : IDisposable
             }
             catch (Exception ex) { Dbg.Log("uia watchers failed: " + ex.Message); }
 
-            while (!stop.Token.WaitHandle.WaitOne(1200))
-                if (Visible) ScanTopLevel();
+            while (!stop.IsCancellationRequested)
+            {
+                lock (visibilityGate)
+                {
+                    if (!Visible || stop.IsCancellationRequested) break;
+                    if (Monitor.Wait(visibilityGate, 1200)) continue;
+                }
+                if (Visible && !stop.IsCancellationRequested) ScanTopLevel();
+            }
         }
         finally
         {
@@ -171,6 +219,12 @@ public sealed class NotificationService : IDisposable
             catch { }
             try { Automation.RemoveStructureChangedEventHandler(AutomationElement.RootElement, changed); }
             catch { }
+            // A new popup may have opened while the old hooks were being removed.
+            lock (visibilityGate)
+            {
+                watching = false;
+                EnsureWatcher();
+            }
         }
     }
 
@@ -182,7 +236,7 @@ public sealed class NotificationService : IDisposable
             // Read on a worker thread after a beat: content populates just after open.
             _ = Task.Run(async () =>
             {
-                await Task.Delay(450, stop.Token);
+                try { await Task.Delay(450, stop.Token); } catch (OperationCanceledException) { return; }
                 TryReadToast(el);
             });
         }
@@ -263,7 +317,7 @@ public sealed class NotificationService : IDisposable
             {
                 try
                 {
-                    if (stop.IsCancellationRequested) return;
+                    if (!Visible || stop.IsCancellationRequested) return;
                     if (!IsWindowVisible(h)) continue;
                     if (!GetWindowRect(h, out var r)) continue;
                     int w = r.Right - r.Left, hh = r.Bottom - r.Top;
@@ -304,7 +358,7 @@ public sealed class NotificationService : IDisposable
     // ---------- shared emit with cross-source dedupe ----------
     private void Emit(string app, string title, string body)
     {
-        if (stop.IsCancellationRequested) return;
+        if (!Visible || stop.IsCancellationRequested) return;
         app = Trunc(app.Trim(), 28);
         title = Trunc(title.Trim(), 80);
         body = Trunc(body.Trim(), 140);

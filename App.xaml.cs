@@ -44,7 +44,8 @@ public partial class App : System.Windows.Application
             pause.Text = island.IsTimerPaused ? "Resume" : "Pause";
             pause.Enabled = cancel.Enabled = island.HasTimer;
         }
-        menu.Opening += (_, _) => RefreshTimerMenu();
+        menu.Opening += (_, _) => { island.TrayVisible(true); RefreshTimerMenu(); };
+        menu.Closed += (_, _) => island.TrayVisible(false);
         island.TimerChanged += () => { if (menu.Visible) RefreshTimerMenu(); };
         menu.Items.Add(timerMenu);
         var startup = new System.Windows.Forms.ToolStripMenuItem("Start with Windows");

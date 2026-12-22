@@ -237,7 +237,7 @@
         <TabItem Header="Updates">
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Foreground="White">
             <StackPanel Margin="2,0,6,0">
-              <TextBlock Style="{StaticResource Heading}" Text="DYNISLAND  1.1.0"/>
+              <TextBlock Style="{StaticResource Heading}" Text="DYNISLAND  1.1.1"/>
               <CheckBox x:Name="C_CheckUpdates" Content="Automatically check GitHub for updates"/>
               <TextBlock Style="{StaticResource Hint}" Text="Checks SyncronyGit/tagdynamic at startup and once a day. You choose whether to download a release."/>
               <Button Content="Check now" Width="155" HorizontalAlignment="Left" Margin="0,6,0,4" Click="Check_Click" Style="{StaticResource DlgGhost}"/>

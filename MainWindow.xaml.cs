@@ -14,6 +14,7 @@ public partial class MainWindow : Window
 {
     private enum State { Idle, Music, Notification, Settings }
     private State current = State.Idle;
+    private readonly FrameworkElement[] views;
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer progressTick = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly DispatcherTimer notifTimer = new();
@@ -28,7 +29,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer popupHide = new();
     private bool popupShown;   // transient session flag (popup mode only)
     private readonly WeatherService weather = new();
-    private readonly MediaService media = new();
+    private MediaService? media;
     private NotificationService? notifs;
 
     // --- smooth timeline state: extrapolate monotonically from the last
@@ -61,6 +62,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        views = [IdleView, MusicView, SettingsView, NotifView];
         PillWrap.LayoutTransform = islandScale;
         InitializeFeatures();
         weather.Updated += UpdateWeather;
@@ -72,17 +74,21 @@ public partial class MainWindow : Window
         if (!WantVisible) { BeginAnimation(OpacityProperty, null); Opacity = 0; }
         PositionTopCenter();
         SystemEvents.DisplaySettingsChanged += DisplaysChanged;
+        SystemEvents.TimeChanged += TimeChanged;
 
         clock.Tick += (_, _) =>
         {
             if (popupShown && !CanShow()) HidePopup();
-            if (popupShown || countdown.Active) UpdateClock();
+            UpdateClock();
         };
-        UpdateClock();
-        clock.Start();
+        ScheduleClock();
 
-        progressTick.Tick += (_, _) => UpdateProgress();
-        // progressTick runs only while a song is playing.
+        // The 1 Hz clock handles time labels. Only synced lyrics need faster updates.
+        progressTick.Tick += (_, _) =>
+        {
+            if (lyrics != null && track?.Playing == true)
+                UpdateLyric(ClampPos(shown + (DateTime.UtcNow - lastTick), dur));
+        };
         // Sliders preview live in ValueChanged and save once on mouse release.
         foreach (var sl in new System.Windows.Controls.Slider[] { P_Scale, P_Opacity })
             sl.PreviewMouseLeftButtonUp += (_, _) => SaveSliderSettings();
@@ -96,14 +102,13 @@ public partial class MainWindow : Window
                 Show(State.Idle);
         };
 
-        Loaded += async (_, _) =>
+        Loaded += (_, _) =>
         {
             MakeOverlay();
             // Popup mode: invisible from the very first frame (no flash at startup).
             if (!WantVisible) { BeginAnimation(OpacityProperty, null); Opacity = 0; Visibility = Visibility.Hidden; }
             PositionTopCenter();
-            media.Changed += OnTrack;
-            await media.StartAsync();
+            ConfigureMedia();
             Dbg.Log($"render tier={RenderCapability.Tier >> 16} fastAnims={FastAnims}");
             if (WantVisible) AnimateIn();
         };
@@ -122,6 +127,7 @@ public partial class MainWindow : Window
         if (!s.IslandEnabled && popupShown) HidePopup();
         else UpdateVisibility();
         ApplyAppearance();
+        if (IsLoaded || media != null) ConfigureMedia();
         ApplyFeatures();
         notifTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(s.NotificationSeconds, 2, 30));
         var btnVis = s.ShowControls ? Visibility.Visible : Visibility.Collapsed;
@@ -144,6 +150,7 @@ public partial class MainWindow : Window
         ReloadHotkey();
         weather.ApplySettings(s);
         RefreshIdleMode();
+        clockSlot = -1;
         UpdateClock();
         if (weather.Last != null) UpdateWeather(weather.Last);
         SyncSettingsUi();
@@ -271,17 +278,13 @@ public partial class MainWindow : Window
         // Only a new session starts the clock. A music or notification event
         // during a visible session must not extend the configured interval.
         if (popupShown || !CanShow()) return;
-        UpdateClock();
         popupShown = true;
+        UpdateClock();
         if (notifs != null) notifs.Visible = true;
         Dbg.Log("ShowPopup: session started");
         RestartHideClock();
         UpdateVisibility();
-        if (track?.Playing == true && !progressTick.IsEnabled)
-        {
-            UpdateProgress();
-            progressTick.Start();
-        }
+        UpdateProgressText();
     }
 
     /// <summary>Starts a fresh countdown unless the pointer is on
@@ -296,10 +299,11 @@ public partial class MainWindow : Window
     private void HidePopup()
     {
         popupShown = false;
+        ScheduleClock();
         if (notifs != null) notifs.Visible = false;
         volumeTimeout.Stop();
         VolumeRow.Visibility = Visibility.Collapsed;
-        progressTick.Stop();
+        StopProgress();
         popupHide.Stop();
         hoverIn.Stop(); hoverOut.Stop();
         musicTimer.Stop(); notifTimer.Stop(); idleDefer.Stop();
@@ -316,7 +320,7 @@ public partial class MainWindow : Window
         // The next media event or popup catches up from lastTick.
         animGen++; morphGen++;
         current = State.Idle;
-        foreach (var v in Views())
+        foreach (var v in views)
         {
             v.Visibility = v == IdleView ? Visibility.Visible : Visibility.Collapsed;
             ResetView(v);
@@ -326,11 +330,9 @@ public partial class MainWindow : Window
         PillWrap.BeginAnimation(WidthProperty, null);
         PillWrap.BeginAnimation(HeightProperty, null);
         PillWrap.Width = double.NaN; PillWrap.Height = double.NaN;
-        UpdateProgressText();
-        UpdateLayout();
+        StopProgress();
     }
 
-    private FrameworkElement[] Views() => new FrameworkElement[] { IdleView, MusicView, SettingsView, NotifView };
 
     /// <summary>Removes animations and restores a view's resting fade and shift.</summary>
     private void ResetView(FrameworkElement v)
@@ -501,13 +503,49 @@ public partial class MainWindow : Window
     }
 
     // ---- clock / weather ----
+    private bool trayVisible;
+    private long clockSlot = -1;
+
+    public void TrayVisible(bool visible)
+    {
+        trayVisible = visible;
+        if (visible) UpdateClock();
+        else ScheduleClock();
+    }
+
+    private void TimeChanged(object? sender, EventArgs e) =>
+        Dispatcher.InvokeAsync(() => { if (!closed) UpdateClock(); });
+
+    private void ScheduleClock()
+    {
+        var delay = countdown.NextTick(DateTime.UtcNow, popupShown, trayVisible);
+        if (closed || delay == null) { clock.Stop(); return; }
+        clock.Interval = delay.Value;
+        clock.Start();
+    }
+
     private void UpdateClock()
     {
-        var s = SettingsStore.Current;
-        var now = DateTime.Now;
-        string fmt = s.Use24Hour ? (s.ShowSeconds ? "HH:mm:ss" : "HH:mm") : (s.ShowSeconds ? "h:mm:ss tt" : "h:mm tt");
-        ClockText.Text = s.ShowTime ? now.ToString(fmt) : now.ToString("ddd d MMM");
-        UpdateTimer();
+        if (popupShown)
+        {
+            if (track?.Playing == true)
+            {
+                AdvancePosition();
+                UpdateProgressText();
+            }
+            var now = DateTime.Now;
+            var slot = now.Ticks / (!Options.ShowTime ? TimeSpan.TicksPerDay :
+                Options.ShowSeconds ? TimeSpan.TicksPerSecond : TimeSpan.TicksPerMinute);
+            if (slot != clockSlot)
+            {
+                clockSlot = slot;
+                string format = Options.Use24Hour ? (Options.ShowSeconds ? "HH:mm:ss" : "HH:mm")
+                    : (Options.ShowSeconds ? "h:mm:ss tt" : "h:mm tt");
+                ClockText.Text = now.ToString(Options.ShowTime ? format : "ddd d MMM");
+            }
+        }
+        if (countdown.Active) UpdateTimer();
+        ScheduleClock();
     }
 
     private void UpdateWeather(WeatherInfo w)
@@ -541,15 +579,19 @@ public partial class MainWindow : Window
         if (playing && track != null)
         {
             MiniTitle.Text = string.IsNullOrWhiteSpace(track.Title) ? "Unknown title" : track.Title;
-            UpdateMiniLeft();
+            if (popupShown) UpdateMiniLeft();
         }
     }
 
+    private long lastLeft = -1, lastPosition = -1, lastDuration = -1;
     private void UpdateMiniLeft()
     {
         if (track == null) return;
         var left = dur - shown;
         if (left < TimeSpan.Zero) left = TimeSpan.Zero;
+        long seconds = left.Ticks / TimeSpan.TicksPerSecond;
+        if (seconds == lastLeft) return;
+        lastLeft = seconds;
         MiniLeft.Text = "−" + MediaService.Fmt(left);
     }
 
@@ -588,13 +630,14 @@ public partial class MainWindow : Window
     {
         SettingsStore.Save();
         UpdateTimer();
-        MorphToContent();
+        ScheduleClock();
+        if (popupShown) MorphToContent();
     }
 
     private void UpdateTimer()
     {
         var now = DateTime.UtcNow;
-        string phase = countdown.Phase;
+        string phase = countdown.Remaining(now) == TimeSpan.Zero ? countdown.Phase : "";
         if (countdown.AdvanceFocus(now))
         {
             SettingsStore.Save();
@@ -606,7 +649,7 @@ public partial class MainWindow : Window
             MiniTitle.MaxWidth = 170;
             WeatherCond.MaxWidth = 150;
             TimerGroup.Visibility = Visibility.Collapsed;
-            TimerChanged?.Invoke();
+            if (trayVisible) TimerChanged?.Invoke();
             FinishTimer(phase.Length != 0);
             return;
         }
@@ -617,9 +660,10 @@ public partial class MainWindow : Window
         {
             // Round up so the final second reads 0:01 all the way to the alarm.
             var seconds = Math.Ceiling(countdown.Remaining(now).TotalSeconds);
-            TimerText.Text = (countdown.Phase.Length > 0 ? countdown.Phase + "  " : "") + (countdown.Paused ? "Paused " : "") + MediaService.Fmt(TimeSpan.FromSeconds(seconds));
+            string label = countdown.Phase;
+            TimerText.Text = (label.Length > 0 ? label + "  " : "") + (countdown.Paused ? "Paused " : "") + MediaService.Fmt(TimeSpan.FromSeconds(seconds));
         }
-        TimerChanged?.Invoke();
+        if (trayVisible) TimerChanged?.Invoke();
     }
 
     private void FinishTimer(bool focus)
@@ -636,12 +680,32 @@ public partial class MainWindow : Window
     }
 
     // ---- media ----
-    private void OnTrack(TrackInfo? t)
+    private void ConfigureMedia()
+    {
+        if (!Options.IslandEnabled)
+        {
+            media?.Dispose();
+            media = null;
+            track = null;
+            trackKey = "";
+            StopProgress();
+            return;
+        }
+        if (media != null) return;
+        var source = new MediaService();
+        media = source;
+        source.Changed += song => OnTrack(source, song);
+        _ = source.StartAsync();
+    }
+
+    private void OnTrack(MediaService source, TrackInfo? t)
     {
         Dispatcher.BeginInvoke(() =>
         {
-            if (closed || (t == null && track == null)) return; // nothing changed
-            bool wasPlaying = track?.Playing == true;
+            if (closed || media != source || (t == null && track == null)) return; // nothing changed
+            var previous = track;
+            var previousDuration = dur;
+            bool wasPlaying = previous?.Playing == true;
             var oldArt = track?.Art;
             if (wasPlaying) AdvancePosition();
             track = t;
@@ -649,7 +713,8 @@ public partial class MainWindow : Window
             {
                 // Identity excludes duration: Spotify can report it as 0 briefly
                 // or revise it, which must never look like a track change.
-                string key = $"{t.Title}\0{t.Artist}\0{t.AppId}";
+                string key = previous != null && previous.Title == t.Title && previous.Artist == t.Artist &&
+                    previous.AppId == t.AppId ? trackKey : $"{t.Title}\0{t.Artist}\0{t.AppId}";
                 bool isNew = key != trackKey;
                 trackKey = key;
                 if (isNew || t.Duration > TimeSpan.Zero) dur = t.Duration;
@@ -704,6 +769,12 @@ public partial class MainWindow : Window
                     Dbg.Log($"timeline snapped back: {shownBefore:F1}s -> {shown.TotalSeconds:F1}s " +
                             $"(server said {t.Position.TotalSeconds:F1}s, live={srvLive})");
 
+                // Pure timeline events need no layout, artwork or service updates.
+                if (previous != null && !isNew && wasPlaying == t.Playing && oldArt == t.Art)
+                {
+                    if (snapped || previousDuration != dur) UpdateProgressText();
+                    return;
+                }
                 if (isNew)
                 {
                     SongTitle.Text = string.IsNullOrWhiteSpace(t.Title) ? "Unknown title" : t.Title;
@@ -725,8 +796,6 @@ public partial class MainWindow : Window
                     else ArtImage.Source = t.Art;
                 }
                 if (lastPlaying != t.Playing) { SetPlayIcon(t.Playing); lastPlaying = t.Playing; }
-                if (t.Playing && popupShown) progressTick.Start();
-                else progressTick.Stop();
 
                 RefreshIdleMode();
                 UpdateProgressText();
@@ -756,7 +825,8 @@ public partial class MainWindow : Window
                 musicEndedAt = DateTime.UtcNow;
                 ApplyTheme();
                 musicTimer.Stop();
-                progressTick.Stop();
+                StopProgress();
+                ArtImage.Source = null;
                 RefreshIdleMode();
                 if (current == State.Music) Show(State.Idle);
             }
@@ -781,11 +851,17 @@ public partial class MainWindow : Window
         var parts = id.Split('.'); return parts.Length > 0 ? parts[^1] : id;
     }
 
-    private void UpdateProgress()
+    private void StopProgress()
     {
-        if (track == null || !track.Playing) { progressTick.Stop(); return; }
-        AdvancePosition();
-        UpdateProgressText();
+        progressTick.Stop();
+        if (!PlayedFraction.HasAnimatedProperties) return;
+        PlayedFraction.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+    }
+
+    private void UpdateLyric(TimeSpan position)
+    {
+        string line = lyrics?.At(position) ?? "";
+        if (LyricLine.Text != line) LyricLine.Text = line;
     }
 
     private void AdvancePosition()
@@ -802,18 +878,34 @@ public partial class MainWindow : Window
         // Only touch text for the view that is actually on screen.
         if (MusicView.Visibility == Visibility.Visible)
         {
-            if (lyrics != null) LyricLine.Text = lyrics.At(shown);
-            double total = Math.Max(1, dur.TotalSeconds);
-            double targetVal = Math.Clamp(shown.TotalSeconds / total * 100, 0, 100);
-            if (track.Playing && Math.Abs(Progress.Value - targetVal) > 0.05)
+            progressTick.IsEnabled = lyrics != null && track.Playing;
+            if (lyrics != null) UpdateLyric(shown);
+
+            // The compositor advances a transform for the rest of the song.
+            // Re-anchor on a seek, duration change, pause or resume only.
+            double total = dur.TotalSeconds;
+            double fraction = total > 0 ? Math.Clamp(shown.TotalSeconds / total, 0, 1) : 0;
+            long length = dur.Ticks / TimeSpan.TicksPerSecond;
+            if (track.Playing && total > 0 && fraction < 1)
             {
-                // Glide the bar instead of stepping it 4x/sec.
-                Progress.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty,
-                    new DoubleAnimation(targetVal, ScaledMs(300)));
+                if (!PlayedFraction.HasAnimatedProperties || length != lastDuration ||
+                    Math.Abs(PlayedFraction.ScaleX - fraction) * total > 0.5)
+                {
+                    var glide = new DoubleAnimation(fraction, 1, dur - shown);
+                    Timeline.SetDesiredFrameRate(glide, 20);
+                    PlayedFraction.BeginAnimation(ScaleTransform.ScaleXProperty, glide);
+                }
             }
-            else { Progress.BeginAnimation(System.Windows.Controls.Primitives.RangeBase.ValueProperty, null); Progress.Value = targetVal; }
-            PosText.Text = MediaService.Fmt(shown);
-            DurText.Text = MediaService.Fmt(dur);
+            else
+            {
+                if (PlayedFraction.HasAnimatedProperties) PlayedFraction.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                PlayedFraction.ScaleX = fraction;
+            }
+            long position = shown.Ticks / TimeSpan.TicksPerSecond;
+            if (lastPosition != position) PosText.Text = MediaService.Fmt(shown);
+            if (lastDuration != length) DurText.Text = MediaService.Fmt(dur);
+            lastPosition = position;
+            lastDuration = length;
         }
         if (track.Playing && IdleView.Visibility == Visibility.Visible) UpdateMiniLeft();
     }
@@ -835,9 +927,9 @@ public partial class MainWindow : Window
         };
     }
 
-    private async void Play_Click(object s, RoutedEventArgs e) { forceSnapUntil = DateTime.UtcNow.AddSeconds(3); await media.ToggleAsync(); }
-    private async void Next_Click(object s, RoutedEventArgs e) { forceSnapUntil = DateTime.UtcNow.AddSeconds(3); await media.NextAsync(); }
-    private async void Prev_Click(object s, RoutedEventArgs e) { forceSnapUntil = DateTime.UtcNow.AddSeconds(3); await media.PrevAsync(); }
+    private async void Play_Click(object s, RoutedEventArgs e) { forceSnapUntil = DateTime.UtcNow.AddSeconds(3); if (media != null) await media.ToggleAsync(); }
+    private async void Next_Click(object s, RoutedEventArgs e) { forceSnapUntil = DateTime.UtcNow.AddSeconds(3); if (media != null) await media.NextAsync(); }
+    private async void Prev_Click(object s, RoutedEventArgs e) { forceSnapUntil = DateTime.UtcNow.AddSeconds(3); if (media != null) await media.PrevAsync(); }
 
     // ---- notifications ----
     public void PreviewNotification() => OnNotif(new IslandNotification(
@@ -963,12 +1055,13 @@ public partial class MainWindow : Window
     private void SwapFinal(State s)
     {
         var target = ViewOf(s);
-        foreach (var v in Views())
+        foreach (var v in views)
         {
             v.Visibility = v == target ? Visibility.Visible : Visibility.Collapsed;
             if (v != target) ResetView(v);
         }
         target.Opacity = 0;
+        if (track?.Playing == true) AdvancePosition();
         UpdateProgressText();
         MorphToContent(animateContent: true);
     }
@@ -1098,11 +1191,11 @@ public partial class MainWindow : Window
     {
         try { UnregisterHotKey(new WindowInteropHelper(this).Handle, HOTKEY_ID); } catch { }
         DisposeFeatures();
-        progressTick.Stop();
+        StopProgress();
         clock.Stop();
         notifs?.Dispose();
         weather.Dispose();
-        media.Dispose();
+        media?.Dispose();
         base.OnClosed(e);
     }
 

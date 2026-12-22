@@ -5,25 +5,39 @@ using System.Text.RegularExpressions;
 
 namespace DynIsland;
 
-internal sealed class TimedLyrics
+internal sealed partial class TimedLyrics
 {
     private readonly List<(long Time, string Text)> lines = [];
 
+    [GeneratedRegex(@"\[[0-9]{1,3}:[0-5][0-9](?:[.:][0-9]{1,3})?\]")]
+    private static partial Regex Timestamp();
+
     public TimedLyrics(string lrc)
     {
-        foreach (string line in lrc.Split('\n'))
+        bool sorted = true;
+        foreach (var line in lrc.AsSpan().EnumerateLines())
         {
-            var stamps = Regex.Matches(line, @"\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?\]");
-            if (stamps.Count == 0) continue;
-            string text = line[(stamps[^1].Index + stamps[^1].Length)..].Trim();
-            foreach (Match stamp in stamps)
+            int first = lines.Count;
+            int end = 0;
+            foreach (var stamp in Timestamp().EnumerateMatches(line))
             {
-                long ms = int.Parse(stamp.Groups[1].Value) * 60000 + int.Parse(stamp.Groups[2].Value) * 1000
-                    + int.Parse(stamp.Groups[3].Value.PadRight(3, '0'));
-                lines.Add((ms, text));
+                var time = line.Slice(stamp.Index + 1, stamp.Length - 2);
+                int colon = time.IndexOf(':');
+                long ms = int.Parse(time[..colon]) * 60000 + int.Parse(time.Slice(colon + 1, 2)) * 1000;
+                if (time.Length > colon + 3)
+                {
+                    var fraction = time[(colon + 4)..];
+                    ms += int.Parse(fraction) * (fraction.Length switch { 1 => 100, 2 => 10, _ => 1 });
+                }
+                if (lines.Count > 0 && ms < lines[^1].Time) sorted = false;
+                lines.Add((ms, ""));
+                end = stamp.Index + stamp.Length;
             }
+            if (end == 0) continue;
+            string text = line[end..].Trim().ToString();
+            for (int i = first; i < lines.Count; i++) lines[i] = (lines[i].Time, text);
         }
-        lines.Sort((a, b) => a.Time.CompareTo(b.Time));
+        if (!sorted) lines.Sort((a, b) => a.Time.CompareTo(b.Time));
     }
 
     public bool Available => lines.Count > 0;
@@ -55,18 +69,20 @@ internal static class OnlineServices
     {
         if (string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(title)) return null;
         string url = $"https://lrclib.net/api/search?artist_name={Uri.EscapeDataString(artist)}&track_name={Uri.EscapeDataString(title)}";
-        using var data = JsonDocument.Parse(await Client.GetStringAsync(url, token));
+        using var data = JsonDocument.Parse(await Client.GetByteArrayAsync(url, token).ConfigureAwait(false));
         TimedLyrics? best = null;
         double distance = double.MaxValue;
         foreach (var song in data.RootElement.EnumerateArray())
         {
-            if (!song.TryGetProperty("syncedLyrics", out var value) || value.GetString() is not string lrc) continue;
+            if (!song.TryGetProperty("syncedLyrics", out var value) || value.ValueKind != JsonValueKind.String) continue;
             double delta = duration > TimeSpan.Zero ? Math.Abs(song.GetProperty("duration").GetDouble() - duration.TotalSeconds) : 0;
             if (delta >= distance || delta > 6) continue;
-            var lyrics = new TimedLyrics(lrc);
+            token.ThrowIfCancellationRequested();
+            var lyrics = new TimedLyrics(value.GetString()!);
             if (!lyrics.Available) continue;
             best = lyrics;
             distance = delta;
+            if (distance == 0) break;
         }
         return best;
     }

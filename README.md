@@ -63,3 +63,21 @@ dotnet publish DynIsland.csproj -c Release -r win-x64 --self-contained true
 ```
 
 Keep the files in the `publish` directory together and launch `DynIsland.exe`.
+
+## Performance in 1.1.1
+
+The clock sleeps when the island and tray menu are hidden. A running timer wakes at its deadline and rechecks on resume or system clock changes. A paused timer needs no ticks. The notification scanner releases its UI Automation hooks while hidden. Microphone detection uses Core Audio session events and a periodic check for missed changes. The media service listens for track changes and checks every 30 seconds without a player, every 15 seconds while paused and every 3 seconds during playback.
+
+The following measurements compare commit `485d740` to 1.1.1 on Linux x64 with .NET SDK 10.0.405. Each number is the median of three runs of the Release benchmark. It warms up each workload, measures nine batches per run and counts managed allocations on the benchmark thread. The audio input contains 48,000 synthetic mono samples. The lyric input contains 120 generated lines.
+
+| Workload | 1.1.0 | 1.1.1 |
+| --- | ---: | ---: |
+| Analyze one second of audio | 1,114 µs | 551 µs |
+| Parse one set of timed lyrics | 149 µs | 31 µs |
+| Allocations per lyric parse | 138,520 bytes | 10,952 bytes |
+
+Run the benchmarks with `dotnet run --project tests/bench/Bench.csproj -c Release`. To compare another checkout, add `-p:SourceRootPath=/absolute/path/to/checkout` and rebuild. These measurements cover only spectrum analysis and lyric parsing. Windows CPU usage, working set and frame timing depend on the hardware and active services.
+
+### Checking on Windows
+
+Compare both builds separately using the same settings and audio device. After a minute of warm-up, record CPU time and working set in Task Manager for a minute with the island hidden, then repeat with the music card open. Check pause, resume, seeking, volume, switching audio devices, microphone use, a hidden timer and waking from sleep. An idle player and a playing track exercise different paths.

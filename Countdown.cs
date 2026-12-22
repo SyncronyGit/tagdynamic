@@ -12,6 +12,16 @@ internal sealed class Countdown(AppSettings settings)
         return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
 
+    // Hidden timers need one wakeup at their deadline, not a tick every second.
+    public TimeSpan? NextTick(DateTime now, bool islandVisible, bool menuOpen)
+    {
+        bool running = Active && !Paused;
+        if (!running) return islandVisible ? TimeSpan.FromSeconds(1) : null;
+        double delay = Math.Clamp(Math.Ceiling(Remaining(now).TotalMilliseconds), 1, 86400000);
+        if (islandVisible || menuOpen) delay = Math.Min(delay, 1000);
+        return TimeSpan.FromMilliseconds(delay);
+    }
+
     public bool Start(TimeSpan duration, DateTime now)
     {
         if (duration <= TimeSpan.Zero || duration > TimeSpan.FromDays(1)) return false;

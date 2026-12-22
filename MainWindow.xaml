@@ -189,7 +189,10 @@
           <TextBlock x:Name="LyricLine" Visibility="Collapsed" Margin="0,4,0,0" FontSize="12"
                      Foreground="#F4F4F8" TextWrapping="Wrap" Height="34" LineHeight="16" TextTrimming="CharacterEllipsis"/>
           <Grid Margin="0,5,0,0">
-            <ProgressBar x:Name="Progress" Style="{StaticResource IslandProgress}" Minimum="0" Maximum="100" Value="20"/>
+            <Border Height="4" CornerRadius="2" Background="{StaticResource IslandTrack}"/>
+            <Border Height="4" CornerRadius="2" x:Name="Progress" Background="{StaticResource IslandGreen}">
+              <Border.RenderTransform><ScaleTransform x:Name="PlayedFraction" ScaleX="0"/></Border.RenderTransform>
+            </Border>
           </Grid>
           <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
             <TextBlock x:Name="PosText" Text="1:24" Foreground="{StaticResource IslandTextMuted}" FontSize="10" Typography.NumeralAlignment="Tabular"/>
