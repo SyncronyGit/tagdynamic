@@ -1,0 +1,303 @@
+﻿<Window x:Class="DynIsland.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DynIsland" WindowStyle="None" AllowsTransparency="True"
+        Background="Transparent" ShowInTaskbar="False" Topmost="True"
+        ResizeMode="NoResize" Width="768" Height="272"
+        ShowActivated="False" Focusable="False">
+  <Window.Resources>
+    <!-- Lucide icons (https://lucide.dev, ISC license): 24x24 stroke icons. -->
+    <Geometry x:Key="LucidePlay">M6 3 L20 12 L6 21 Z</Geometry>
+    <Geometry x:Key="LucidePause">M6 4 H10 V20 H6 Z M14 4 H18 V20 H14 Z</Geometry>
+    <Geometry x:Key="LucideSkipBack">M19 20 L9 12 L19 4 Z M5 19 V5</Geometry>
+    <Geometry x:Key="LucideSkipForward">M5 4 L15 12 L5 20 Z M19 5 V19</Geometry>
+    <Geometry x:Key="LucideSliders">M21 4 H14 M10 4 H3 M21 12 H12 M8 12 H3 M21 20 H16 M12 20 H3 M14 2 V6 M8 10 V14 M16 18 V22</Geometry>
+    <Geometry x:Key="LucideMusic">M9 18 V5 L21 3 V16 M9 18 A3 3 0 1 0 3 18 A3 3 0 1 0 9 18 Z M21 16 A3 3 0 1 0 15 16 A3 3 0 1 0 21 16 Z</Geometry>
+    <Geometry x:Key="LucideTimer">M10 2 H14 M12 14 L15 11 M12 6 A8 8 0 1 0 12 22 A8 8 0 1 0 12 6 Z</Geometry>
+    <Geometry x:Key="LucideSun">M12 8 A4 4 0 1 0 12 16 A4 4 0 1 0 12 8 Z M12 2 V4 M12 20 V22 M4.93 4.93 L6.34 6.34 M17.66 17.66 L19.07 19.07 M2 12 H4 M20 12 H22 M6.34 17.66 L4.93 19.07 M19.07 4.93 L17.66 6.34</Geometry>
+    <Geometry x:Key="LucideCloud">M17.5 19 H9 A7 7 0 1 1 15.71 10 H17.5 A4.5 4.5 0 1 1 17.5 19 Z</Geometry>
+    <Geometry x:Key="LucideCloudRain">M17.5 15 H9 A7 7 0 1 1 15.71 6 H17.5 A4.5 4.5 0 1 1 17.5 15 Z M8 18 V21 M12 18 V22 M16 18 V21</Geometry>
+    <Geometry x:Key="LucideCloudSnow">M17.5 15 H9 A7 7 0 1 1 15.71 6 H17.5 A4.5 4.5 0 1 1 17.5 15 Z M8 19 V20 M12 18 V20 M16 19 V20</Geometry>
+    <Geometry x:Key="LucideCloudLightning">M17.5 15 H9 A7 7 0 1 1 15.71 6 H17.5 A4.5 4.5 0 1 1 17.5 15 Z M13 17 L10 21 H13 L11 24</Geometry>
+    <Geometry x:Key="LucideCloudFog">M17.5 14 H9 A7 7 0 1 1 15.71 5 H17.5 A4.5 4.5 0 1 1 17.5 14 Z M5 18 H19 M7 21 H17</Geometry>
+    <!-- Chromeless buttons: no background/border ever, only opacity feedback -->
+    <Style x:Key="IslandBtn" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="White"/>
+      <Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="15"/>
+      <Setter Property="Width" Value="34"/><Setter Property="Height" Value="34"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <!-- Transparent (not null): keeps the full 34x34 hit area clickable. -->
+            <Border Background="Transparent">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.65"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value="0.4"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <!-- Small text button used by the quick settings menu. -->
+    <Style x:Key="IslandTextBtn" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{StaticResource IslandTextMuted}"/>
+      <Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="Transparent" Padding="4,3">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="White"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value="0.6"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <!-- Slim playback progress bar, matches the slider look. -->
+    <Style x:Key="IslandProgress" TargetType="ProgressBar">
+      <Setter Property="Height" Value="4"/>
+      <Setter Property="Background" Value="{StaticResource IslandTrack}"/>
+      <Setter Property="Foreground" Value="{StaticResource IslandGreen}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ProgressBar">
+            <Grid>
+              <Border x:Name="PART_Track" CornerRadius="2" Background="{TemplateBinding Background}"/>
+              <Border x:Name="PART_Indicator" CornerRadius="2" Background="{TemplateBinding Foreground}" HorizontalAlignment="Left"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <!-- The window is a fixed transparent box sized for the widest pill (music
+       card at 140% island size) and tallest pill (settings at 140%) plus
+       outer padding. Alpha-0 areas let the mouse through to the desktop.
+       No DropShadowEffect here: WPF clips effects to the window bounds. -->
+  <Grid Background="Transparent" Margin="0,6,0,14">
+  <!-- Wrap holds the pill and its glow overlay so one transform moves both. -->
+  <Grid x:Name="PillWrap" HorizontalAlignment="Center" VerticalAlignment="Top">
+    <!-- The hover dip translates the wrap; it stays inside the outer padding. -->
+    <Grid.RenderTransform>
+      <TranslateTransform x:Name="HoverDip" Y="0"/>
+    </Grid.RenderTransform>
+  <Border x:Name="Pill" Background="#000000" CornerRadius="24"
+          MinWidth="180" MinHeight="38" MaxWidth="560"
+          ClipToBounds="True"
+          BorderBrush="#1EFFFFFF" BorderThickness="1"
+          SnapsToDevicePixels="True" UseLayoutRounding="True">
+    <Grid Margin="12,8,12,8">
+      <!-- IDLE: time + (weather | compact song | timer) -->
+      <StackPanel x:Name="IdleView" Orientation="Vertical" VerticalAlignment="Center">
+        <StackPanel.RenderTransform>
+          <TranslateTransform x:Name="IdleShift" Y="0"/>
+        </StackPanel.RenderTransform>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock x:Name="ClockText" Text="10:42 AM" Foreground="White" FontSize="14"
+                     FontWeight="SemiBold" FontFamily="Segoe UI Variable Text, Segoe UI"
+                     Typography.NumeralAlignment="Tabular"
+                     VerticalAlignment="Center"/>
+          <Ellipse x:Name="MusicDot" Width="6" Height="6" Fill="{StaticResource IslandGreen}" Margin="9,0,0,0"
+                   Visibility="Collapsed" VerticalAlignment="Center"/>
+          <StackPanel x:Name="WeatherGroup" Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text=" " FontSize="14"/>
+            <Path x:Name="WeatherIcon" Width="15" Height="15" Stretch="Uniform" Data="{StaticResource LucideSun}"
+                  Stroke="#FFD76A" StrokeThickness="1.8" StrokeLineJoin="Round"
+                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+            <TextBlock x:Name="WeatherText" Text="28°C" Foreground="#D7D7DC" FontSize="13"
+                       Margin="5,0,0,0" VerticalAlignment="Center" FontFamily="Segoe UI Variable Text, Segoe UI"
+                       Typography.NumeralAlignment="Tabular"/>
+            <TextBlock x:Name="WeatherCond" Text="Clear" Foreground="{StaticResource IslandTextMuted}" FontSize="11"
+                       Margin="6,0,0,0" VerticalAlignment="Center"/>
+          </StackPanel>
+          <!-- Compact song pill: replaces weather while music plays -->
+          <StackPanel x:Name="MiniMusic" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+            <TextBlock Text=" " FontSize="14"/>
+            <Path Data="{StaticResource LucideMusic}" Width="13" Height="13" Stretch="Uniform"
+                  Stroke="{StaticResource IslandGreen}" StrokeThickness="2" StrokeLineJoin="Round"
+                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+            <TextBlock x:Name="MiniTitle" Text="Song" Foreground="#EDEDF1" FontSize="13"
+                       Margin="6,0,0,0" VerticalAlignment="Center" MaxWidth="170"
+                       TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="MiniLeft" Text="−1:23" Foreground="{StaticResource IslandTextMuted}" FontSize="12"
+                       Margin="7,0,0,0" VerticalAlignment="Center" MinWidth="46"
+                       Typography.NumeralAlignment="Tabular"/>
+          </StackPanel>
+          <!-- Countdown timer pill: shown alongside time while a timer runs -->
+          <StackPanel x:Name="TimerGroup" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+            <TextBlock Text=" " FontSize="14"/>
+            <Path Data="{StaticResource LucideTimer}" Width="13" Height="13" Stretch="Uniform"
+                  Stroke="#FFB020" StrokeThickness="2" StrokeLineJoin="Round"
+                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+            <TextBlock x:Name="TimerText" Text="9:59" Foreground="#FFD9A0" FontSize="13"
+                       Margin="5,0,0,0" VerticalAlignment="Center"
+                       Typography.NumeralAlignment="Tabular"/>
+          </StackPanel>
+        </StackPanel>
+      </StackPanel>
+      <!-- MUSIC -->
+      <Grid x:Name="MusicView" Visibility="Collapsed" MinWidth="380" MaxWidth="520">
+        <Grid.RenderTransform>
+          <TranslateTransform x:Name="MusicShift" Y="0"/>
+        </Grid.RenderTransform>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="52"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Border Width="48" Height="48" CornerRadius="10" Background="#1C1C22" VerticalAlignment="Center">
+          <Image x:Name="ArtImage" Width="48" Height="48" Stretch="UniformToFill">
+            <Image.Clip><RectangleGeometry Rect="0,0,48,48" RadiusX="10" RadiusY="10"/></Image.Clip>
+          </Image>
+        </Border>
+        <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center">
+          <TextBlock x:Name="SongTitle" Text="Song" Foreground="White" FontSize="13" FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis" FontFamily="Segoe UI Variable Text, Segoe UI"/>
+          <TextBlock x:Name="SongArtist" Text="Artist" Foreground="{StaticResource IslandTextMuted}" FontSize="12"
+                     TextTrimming="CharacterEllipsis"/>
+          <Grid Margin="0,5,0,0">
+            <ProgressBar x:Name="Progress" Style="{StaticResource IslandProgress}" Minimum="0" Maximum="100" Value="20"/>
+          </Grid>
+          <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+            <TextBlock x:Name="PosText" Text="1:24" Foreground="{StaticResource IslandTextMuted}" FontSize="10" Typography.NumeralAlignment="Tabular"/>
+            <TextBlock Text="  /  " Foreground="#55555E" FontSize="10"/>
+            <TextBlock x:Name="DurText" Text="3:42" Foreground="{StaticResource IslandTextMuted}" FontSize="10" Typography.NumeralAlignment="Tabular"/>
+            <TextBlock x:Name="SrcText" Text="" Foreground="#4CC38A" FontSize="10" Margin="8,0,0,0"/>
+          </StackPanel>
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="PrevBtn" Style="{StaticResource IslandBtn}" Click="Prev_Click" Focusable="False">
+            <Path Data="{StaticResource LucideSkipBack}" Stroke="White" StrokeThickness="2"
+                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Width="15" Height="15" Stretch="Uniform"/>
+          </Button>
+          <Button x:Name="PlayBtn" Style="{StaticResource IslandBtn}" Click="Play_Click" Focusable="False">
+            <Path Data="{StaticResource LucidePause}" Stroke="White" StrokeThickness="2"
+                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Width="15" Height="15" Stretch="Uniform"/>
+          </Button>
+          <Button x:Name="NextBtn" Style="{StaticResource IslandBtn}" Click="Next_Click" Focusable="False">
+            <Path Data="{StaticResource LucideSkipForward}" Stroke="White" StrokeThickness="2"
+                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Width="15" Height="15" Stretch="Uniform"/>
+          </Button>
+          <Button x:Name="GearBtn" Style="{StaticResource IslandBtn}" Click="Gear_Click" Focusable="False" ToolTip="Settings">
+            <Path Data="{StaticResource LucideSliders}" Stroke="#C9C9D1" StrokeThickness="2"
+                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Width="15" Height="15" Stretch="Uniform"/>
+          </Button>
+        </StackPanel>
+      </Grid>
+      <!-- QUICK SETTINGS: shown when the idle pill expands on hover -->
+      <Grid x:Name="SettingsView" Visibility="Collapsed" MinWidth="420" MaxWidth="520">
+        <Grid.RenderTransform>
+          <TranslateTransform x:Name="SettingsShift" Y="0"/>
+        </Grid.RenderTransform>
+        <StackPanel VerticalAlignment="Center">
+          <Grid Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Path Data="{StaticResource LucideSliders}" Width="14" Height="14" Stretch="Uniform"
+                    Stroke="{StaticResource IslandGreen}" StrokeThickness="2" StrokeLineJoin="Round"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+              <TextBlock Text="Settings" Margin="6,0,0,0" Foreground="White" FontSize="13" FontWeight="SemiBold"
+                         FontFamily="Segoe UI Variable Text, Segoe UI" VerticalAlignment="Center"/>
+            </StackPanel>
+            <Button x:Name="AllSettingsBtn" Content="All settings" Style="{StaticResource IslandTextBtn}"
+                    HorizontalAlignment="Right" Click="OpenSettings_Click"/>
+          </Grid>
+          <Border Height="1" Background="{StaticResource IslandHairline}" Margin="0,0,0,8"/>
+          <!-- Grouped rows: family label left, its switches right. -->
+          <Grid Margin="0,0,0,5">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="TIME" Foreground="{StaticResource IslandTextMuted}" FontSize="10" FontWeight="SemiBold"
+                       VerticalAlignment="Center"/>
+            <WrapPanel Grid.Column="1">
+              <CheckBox x:Name="P_Time" Style="{StaticResource IslandSwitch}" Margin="0,3,16,3" Click="SettingsToggle_Click"><TextBlock Text="Time" Width="70"/></CheckBox>
+              <CheckBox x:Name="P_Hour24" Style="{StaticResource IslandSwitch}" Margin="0,3,16,3" Click="SettingsToggle_Click"><TextBlock Text="24-hour" Width="64"/></CheckBox>
+              <CheckBox x:Name="P_Sec" Style="{StaticResource IslandSwitch}" Margin="0,3,16,3" Click="SettingsToggle_Click"><TextBlock Text="Seconds" Width="50"/></CheckBox>
+            </WrapPanel>
+          </Grid>
+          <Grid Margin="0,0,0,5">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="WEATHER" Foreground="{StaticResource IslandTextMuted}" FontSize="10" FontWeight="SemiBold"
+                       VerticalAlignment="Center"/>
+            <WrapPanel Grid.Column="1">
+              <CheckBox x:Name="P_Weather" Style="{StaticResource IslandSwitch}" Margin="0,3,16,3" Click="SettingsToggle_Click"><TextBlock Text="Weather" Width="70"/></CheckBox>
+              <CheckBox x:Name="P_F" Style="{StaticResource IslandSwitch}" Margin="0,3,16,3" Click="SettingsToggle_Click"><TextBlock Text="Fahrenheit" Width="64"/></CheckBox>
+            </WrapPanel>
+          </Grid>
+          <Grid Margin="0,0,0,5">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="MEDIA" Foreground="{StaticResource IslandTextMuted}" FontSize="10" FontWeight="SemiBold"
+                       VerticalAlignment="Center"/>
+            <WrapPanel Grid.Column="1">
+              <CheckBox x:Name="P_Controls" Style="{StaticResource IslandSwitch}" Margin="0,3,16,3" Click="SettingsToggle_Click"><TextBlock Text="Controls" Width="70"/></CheckBox>
+            </WrapPanel>
+          </Grid>
+          <Grid Margin="0,0,0,5">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="74"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <TextBlock Text="ALERTS" Foreground="{StaticResource IslandTextMuted}" FontSize="10" FontWeight="SemiBold"
+                       VerticalAlignment="Center"/>
+            <WrapPanel Grid.Column="1">
+              <CheckBox x:Name="P_Notif" Style="{StaticResource IslandSwitch}" Margin="0,3,16,3" Click="SettingsToggle_Click"><TextBlock Text="Notifications" Width="70"/></CheckBox>
+            </WrapPanel>
+          </Grid>
+          <Border Height="1" Background="{StaticResource IslandHairline}" Margin="0,5,0,8"/>
+          <TextBlock Text="APPEARANCE" Foreground="{StaticResource IslandTextMuted}" FontSize="10" FontWeight="SemiBold"
+                     Margin="0,0,0,2"/>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <StackPanel>
+              <Grid>
+                <TextBlock Text="Size" Foreground="{StaticResource IslandTextMuted}" FontSize="11" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ScaleValue" Text="100%" HorizontalAlignment="Right" Foreground="{StaticResource IslandTextSoft}"
+                           FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+              </Grid>
+              <Slider x:Name="P_Scale" Minimum="0.8" Maximum="1.4" SmallChange="0.01" LargeChange="0.05"
+                      Style="{StaticResource IslandSlider}" ValueChanged="SettingsSlider_Changed" Margin="0,2,0,0"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <Grid>
+                <TextBlock Text="Opacity" Foreground="{StaticResource IslandTextMuted}" FontSize="11" VerticalAlignment="Center"/>
+                <TextBlock x:Name="OpacityValue" Text="96%" HorizontalAlignment="Right" Foreground="{StaticResource IslandTextSoft}"
+                           FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+              </Grid>
+              <Slider x:Name="P_Opacity" Minimum="0.6" Maximum="1" SmallChange="0.01" LargeChange="0.05"
+                      Style="{StaticResource IslandSlider}" ValueChanged="SettingsSlider_Changed" Margin="0,2,0,0"/>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </Grid>
+      <!-- NOTIFICATION -->
+      <Grid x:Name="NotifView" Visibility="Collapsed" MinWidth="340" MaxWidth="500">
+        <Grid.RenderTransform>
+          <TranslateTransform x:Name="NotifShift" Y="0"/>
+        </Grid.RenderTransform>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Border x:Name="NotifBadge" Width="32" Height="32" CornerRadius="9" Background="#1C1C22"
+                VerticalAlignment="Top" Margin="0,2,0,0">
+          <TextBlock x:Name="NotifLetter" Text="✉" Foreground="White" FontSize="15"
+                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <StackPanel Grid.Column="1" Margin="8,0,0,0">
+          <TextBlock x:Name="NotifApp" Text="App" Foreground="{StaticResource IslandTextMuted}" FontSize="11" FontWeight="SemiBold"/>
+          <TextBlock x:Name="NotifTitle" Text="Title" Foreground="White" FontSize="13" FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+          <TextBlock x:Name="NotifBody" Text="Body" Foreground="{StaticResource IslandTextSoft}" FontSize="12"
+                     TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MaxWidth="420"/>
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Border>
+    <!-- Hover glow: opacity-only animation keeps the border paint static. -->
+    <Border x:Name="PillGlow" CornerRadius="24" BorderBrush="#4DFFFFFF" BorderThickness="1"
+            Opacity="0" IsHitTestVisible="False"
+            SnapsToDevicePixels="True" UseLayoutRounding="True"/>
+  </Grid>
+  </Grid>
+</Window>

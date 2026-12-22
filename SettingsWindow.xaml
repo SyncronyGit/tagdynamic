@@ -1,0 +1,366 @@
+<Window x:Class="DynIsland.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DynIsland Settings" Width="740" Height="690" WindowStartupLocation="CenterScreen"
+        Background="Transparent" WindowStyle="None" AllowsTransparency="True" ResizeMode="NoResize"
+        Foreground="White" FontFamily="./Fonts/#Inter, Segoe UI Variable Text, Segoe UI"
+        MouseLeftButtonDown="Window_Drag">
+  <Window.Resources>
+    <!-- Control-Center glyph icons (Lucide-style, 24x24 strokes). -->
+    <Geometry x:Key="GPower">M12 2 V12 M18.4 6.6 A9 9 0 1 1 5.6 6.6</Geometry>
+    <Geometry x:Key="GClock">M2 12 A10 10 0 0 1 22 12 A10 10 0 0 1 2 12 Z M12 6 V12 L16 14</Geometry>
+    <Geometry x:Key="GCloud">M17.5 19 H9 A4.5 4.5 0 0 1 8.1 10.1 A6 6 0 0 1 19.9 9.5 A3.5 3.5 0 0 1 17.5 19 Z</Geometry>
+    <Geometry x:Key="GPin">M20 10 C20 16 12 22 12 22 C12 22 4 16 4 10 A8 8 0 1 1 20 10 Z M12 7 A3 3 0 1 0 12 13 A3 3 0 1 0 12 7 Z</Geometry>
+    <Geometry x:Key="GMusic">M9 18 V5 L21 3 V16 M9 18 A3 3 0 1 0 3 18 A3 3 0 1 0 9 18 Z M21 16 A3 3 0 1 0 15 16 A3 3 0 1 0 21 16 Z</Geometry>
+    <Geometry x:Key="GBell">M18 8 A6 6 0 0 0 6 8 C6 15 3 17 3 17 H21 C21 17 18 15 18 8 Z M10.3 21 A1.94 1.94 0 0 0 13.7 21</Geometry>
+
+    <Style x:Key="IslandX" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#9C9CA5"/>
+      <Setter Property="BorderThickness" Value="0"/><Setter Property="Width" Value="30"/><Setter Property="Height" Value="30"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="Transparent" CornerRadius="8">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="White"/></Trigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- Round Control-Center toggle: circle fills green, glyph flips white. -->
+    <Style x:Key="CcToggle" TargetType="CheckBox">
+      <Setter Property="Width" Value="46"/><Setter Property="Height" Value="46"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Focusable" Value="False"/>
+      <Setter Property="Foreground" Value="#9C9CA5"/>
+      <Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Grid Width="46" Height="46">
+              <Border x:Name="Bd" CornerRadius="23" Background="#26262E"/>
+              <Border x:Name="On" CornerRadius="23" Background="#1ED760" Opacity="0"/>
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#33333D"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+                <Trigger.EnterActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="On" Storyboard.TargetProperty="Opacity"
+                                       To="1" Duration="0:0:0.18" FillBehavior="HoldEnd">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                      </DoubleAnimation>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <BeginStoryboard>
+                    <Storyboard>
+                      <DoubleAnimation Storyboard.TargetName="On" Storyboard.TargetProperty="Opacity"
+                                       To="0" Duration="0:0:0.16" FillBehavior="HoldEnd">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                      </DoubleAnimation>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.ExitActions>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Label under a round toggle, and small field labels / hints. -->
+    <Style x:Key="CcLabel" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#8E8E96"/><Setter Property="FontSize" Value="11"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="TextAlignment" Value="Center"/>
+      <Setter Property="Margin" Value="0,4,0,0"/>
+    </Style>
+    <Style x:Key="Fld" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#C9C9D1"/><Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style x:Key="Hint" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#8E8E96"/><Setter Property="FontSize" Value="11"/>
+    </Style>
+    <Style x:Key="TileTitle" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#8E8E96"/><Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,6"/>
+    </Style>
+
+    <!-- Rounded module tile. -->
+    <Style x:Key="Tile" TargetType="Border">
+      <Setter Property="Background" Value="#141419"/>
+      <Setter Property="BorderBrush" Value="#0FFFFFFF"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="20"/><Setter Property="Padding" Value="18,12"/>
+    </Style>
+
+    <Style TargetType="TextBox">
+      <Setter Property="Background" Value="#1B1B21"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="CaretBrush" Value="White"/>
+      <Setter Property="SelectionBrush" Value="#1ED760"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="8,5"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Style.Triggers>
+        <!-- Disabled fields stay visible as a sunken, empty slot instead of
+             fading into the tile (opacity dimming made them disappear). -->
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Background" Value="#0E0E12"/>
+          <Setter Property="Foreground" Value="#5A5A63"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="DlgPrimary" TargetType="Button">
+      <Setter Property="Background" Value="#1ED760"/>
+      <Setter Property="Foreground" Value="Black"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="{TemplateBinding Background}" CornerRadius="9">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#3BE585"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#17B653"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="DlgGhost" TargetType="Button">
+      <Setter Property="Background" Value="#1B1B21"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="{TemplateBinding Background}" CornerRadius="9">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#26262E"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#141418"/></Trigger>
+      </Style.Triggers>
+    </Style>
+  </Window.Resources>
+  <Border Background="#0A0A0D" CornerRadius="18" BorderBrush="#1EFFFFFF" BorderThickness="1" Margin="8">
+    <Grid Margin="24,16,24,0">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+      <!-- Header -->
+      <Grid>
+        <StackPanel>
+          <TextBlock Text="Settings" FontSize="19" FontWeight="Bold"/>
+        </StackPanel>
+        <Button Content="&#x2715;" FontSize="12" Style="{StaticResource IslandX}"
+                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,0,0" Click="Close_Click"/>
+      </Grid>
+
+      <!-- Control-Center tile grid -->
+      <ScrollViewer Grid.Row="1" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+          <!-- ISLAND -->
+          <Border Grid.Row="0" Grid.Column="0" Margin="0,0,14,10" Style="{StaticResource Tile}">
+            <StackPanel>
+              <TextBlock Text="ISLAND" Style="{StaticResource TileTitle}"/>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <StackPanel Width="82">
+                  <CheckBox x:Name="C_Enabled" AutomationProperties.Name="Enable island" Style="{StaticResource CcToggle}">
+                    <Path Data="{StaticResource GPower}" Width="18" Height="18" Stretch="Uniform" StrokeThickness="2"
+                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=CheckBox}}"/>
+                  </CheckBox>
+                  <TextBlock Text="Enable" Style="{StaticResource CcLabel}"/>
+                </StackPanel>
+                <Grid Grid.Column="1" Margin="14,0,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <Grid>
+                      <TextBlock Text="Size" Style="{StaticResource Fld}" FontSize="12" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="ScaleValue" Text="100%" HorizontalAlignment="Right" Foreground="{StaticResource IslandTextSoft}"
+                                 FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                    </Grid>
+                    <Slider x:Name="S_Scale" Minimum="0.8" Maximum="1.4" Style="{StaticResource IslandSlider}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <Grid>
+                      <TextBlock Text="Opacity" Style="{StaticResource Fld}" FontSize="12" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="OpacityValue" Text="96%" HorizontalAlignment="Right" Foreground="{StaticResource IslandTextSoft}"
+                                 FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                    </Grid>
+                    <Slider x:Name="S_Opacity" Minimum="0.6" Maximum="1" Style="{StaticResource IslandSlider}" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </Grid>
+              </Grid>
+              <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <TextBlock Text="Hotkey" Style="{StaticResource Fld}" VerticalAlignment="Center"/>
+                <TextBox x:Name="T_Hotkey" Width="150" Margin="12,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+              <TextBlock Text="Press the hotkey any time to toggle the island." Style="{StaticResource Hint}" Margin="0,6,0,0"/>
+              <TextBlock x:Name="T_HotkeyStatus" Foreground="#E06C5A" FontSize="11" Margin="0,5,0,0" Visibility="Collapsed"/>
+            </StackPanel>
+          </Border>
+
+          <!-- TIME -->
+          <Border Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" Style="{StaticResource Tile}">
+            <StackPanel>
+              <TextBlock Text="TIME" Style="{StaticResource TileTitle}"/>
+              <StackPanel Orientation="Horizontal">
+                <StackPanel Width="82">
+                  <CheckBox x:Name="C_ShowTime" AutomationProperties.Name="Show time" Style="{StaticResource CcToggle}" Checked="TimeParent_Changed" Unchecked="TimeParent_Changed">
+                    <Path Data="{StaticResource GClock}" Width="18" Height="18" Stretch="Uniform" StrokeThickness="2"
+                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=CheckBox}}"/>
+                  </CheckBox>
+                  <TextBlock Text="Show time" Style="{StaticResource CcLabel}"/>
+                </StackPanel>
+                <StackPanel Width="82">
+                  <CheckBox x:Name="C_24h" AutomationProperties.Name="24-hour format" Content="24H" Style="{StaticResource CcToggle}"/>
+                  <TextBlock Text="24-hour" Style="{StaticResource CcLabel}"/>
+                </StackPanel>
+                <StackPanel Width="82">
+                  <CheckBox x:Name="C_Sec" AutomationProperties.Name="Show seconds" Content="SEC" Style="{StaticResource CcToggle}"/>
+                  <TextBlock Text="Seconds" Style="{StaticResource CcLabel}"/>
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- WEATHER -->
+          <Border Grid.Row="1" Grid.Column="0" Margin="0,0,14,10" Style="{StaticResource Tile}">
+            <StackPanel>
+              <TextBlock Text="WEATHER" Style="{StaticResource TileTitle}"/>
+              <StackPanel Orientation="Horizontal">
+                <StackPanel Width="82">
+                  <CheckBox x:Name="C_ShowWx" AutomationProperties.Name="Show weather" Style="{StaticResource CcToggle}" Checked="WxParent_Changed" Unchecked="WxParent_Changed">
+                    <Path Data="{StaticResource GCloud}" Width="18" Height="18" Stretch="Uniform" StrokeThickness="2"
+                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=CheckBox}}"/>
+                  </CheckBox>
+                  <TextBlock Text="Weather" Style="{StaticResource CcLabel}"/>
+                </StackPanel>
+                <StackPanel Width="82">
+                  <CheckBox x:Name="C_AutoLoc" AutomationProperties.Name="Automatic location" Style="{StaticResource CcToggle}" Checked="LocMode_Changed" Unchecked="LocMode_Changed">
+                    <Path Data="{StaticResource GPin}" Width="18" Height="18" Stretch="Uniform" StrokeThickness="2"
+                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=CheckBox}}"/>
+                  </CheckBox>
+                  <TextBlock Text="Auto location" Style="{StaticResource CcLabel}"/>
+                </StackPanel>
+                <StackPanel Width="82">
+                  <CheckBox x:Name="C_F" AutomationProperties.Name="Fahrenheit" Content="&#x00B0;F" Style="{StaticResource CcToggle}"/>
+                  <TextBlock Text="Fahrenheit" Style="{StaticResource CcLabel}"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <TextBlock Text="Manual location" Style="{StaticResource Fld}" VerticalAlignment="Center"/>
+                <TextBox x:Name="T_Loc" Width="160" Margin="12,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <TextBlock Text="Refresh every" Style="{StaticResource Fld}" VerticalAlignment="Center"/>
+                <TextBox x:Name="T_Refresh" Width="54" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                <TextBlock Text="minutes" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="9,0,0,0"/>
+              </StackPanel>
+              <TextBlock Text="City name, or &#x201C;lat, lon&#x201D; coordinates." Style="{StaticResource Hint}" Margin="0,6,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- MEDIA -->
+          <Border Grid.Row="1" Grid.Column="1" Margin="0,0,0,10" Style="{StaticResource Tile}">
+            <StackPanel>
+              <TextBlock Text="MEDIA" Style="{StaticResource TileTitle}"/>
+              <StackPanel Orientation="Horizontal">
+                <StackPanel Width="82">
+                  <CheckBox x:Name="C_Controls" AutomationProperties.Name="Playback controls" Style="{StaticResource CcToggle}">
+                    <Path Data="{StaticResource GMusic}" Width="18" Height="18" Stretch="Uniform" StrokeThickness="2"
+                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=CheckBox}}"/>
+                  </CheckBox>
+                  <TextBlock Text="Controls" Style="{StaticResource CcLabel}"/>
+                </StackPanel>
+              </StackPanel>
+              <TextBlock Text="Album artwork is always shown." Style="{StaticResource Hint}" Margin="0,10,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- ALERTS -->
+          <Border Grid.Row="2" Grid.Column="0" Margin="0,0,14,0" Style="{StaticResource Tile}">
+            <StackPanel>
+              <TextBlock Text="ALERTS" Style="{StaticResource TileTitle}"/>
+              <StackPanel Orientation="Horizontal">
+                <StackPanel Width="82">
+                  <CheckBox x:Name="C_Notif" AutomationProperties.Name="Notifications" Style="{StaticResource CcToggle}" Checked="NotifParent_Changed" Unchecked="NotifParent_Changed">
+                    <Path Data="{StaticResource GBell}" Width="18" Height="18" Stretch="Uniform" StrokeThickness="2"
+                          StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=CheckBox}}"/>
+                  </CheckBox>
+                  <TextBlock Text="Notifications" Style="{StaticResource CcLabel}"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                <TextBlock Text="Display time" Style="{StaticResource Fld}" VerticalAlignment="Center"/>
+                <TextBox x:Name="T_NotifSec" Width="54" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                <TextBlock Text="seconds" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="9,0,0,0"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- TIMER -->
+          <Border Grid.Row="2" Grid.Column="1" Style="{StaticResource Tile}">
+            <StackPanel>
+              <TextBlock Text="TIMER" Style="{StaticResource TileTitle}"/>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Minutes" Style="{StaticResource Fld}" VerticalAlignment="Center"/>
+                <TextBox x:Name="T_TimerMin" Width="54" Margin="12,0,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <Button x:Name="B_TimerStart" Content="Start" Width="80" Height="30" Click="TimerStart_Click" Style="{StaticResource DlgPrimary}"/>
+                <Button x:Name="B_TimerCancel" Content="Cancel" Width="80" Height="30" Margin="10,0,0,0" Click="TimerCancel_Click" Style="{StaticResource DlgGhost}"/>
+              </StackPanel>
+              <TextBlock x:Name="T_TimerStatus" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+            </StackPanel>
+          </Border>
+        </Grid>
+      </ScrollViewer>
+
+      <!-- Footer -->
+      <Grid Grid.Row="2">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Border Height="1" Background="#16FFFFFF" Margin="0,4,0,10"/>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Content="Save" Width="96" Click="Save_Click" Style="{StaticResource DlgPrimary}"/>
+          <Button Content="Close" Width="96" Margin="10,0,0,0" Click="Close_Click" Style="{StaticResource DlgGhost}"/>
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>
