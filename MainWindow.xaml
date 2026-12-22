@@ -1,7 +1,7 @@
 ﻿<Window x:Class="DynIsland.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="DynIsland" WindowStyle="None" AllowsTransparency="True"
+        Title="tag" WindowStyle="None" AllowsTransparency="True"
         Background="Transparent" ShowInTaskbar="False" Topmost="True"
         ResizeMode="NoResize" Width="768" Height="272"
         ShowActivated="False" Focusable="False">

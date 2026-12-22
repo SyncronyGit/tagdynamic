@@ -20,7 +20,7 @@ public partial class App : System.Windows.Application
 
         tray = new System.Windows.Forms.NotifyIcon
         {
-            Text = "DynIsland",
+            Text = "tag",
             Visible = true,
             Icon = ExeIcon(),
         };
