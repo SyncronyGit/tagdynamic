@@ -17,6 +17,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="tests/**/*.cs" />
+    <None Update="LICENSE;licenses/*.txt" CopyToPublishDirectory="PreserveNewest" />
     <!-- Bundled Inter (SIL OFL) for the Settings UI -->
     <Resource Include="Fonts\*.otf" />
   </ItemGroup>

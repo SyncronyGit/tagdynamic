@@ -108,15 +108,15 @@
                      VerticalAlignment="Center"/>
           <Ellipse x:Name="MusicDot" Width="6" Height="6" Fill="{StaticResource IslandGreen}" Margin="9,0,0,0"
                    Visibility="Collapsed" VerticalAlignment="Center"/>
-          <StackPanel x:Name="WeatherGroup" Orientation="Horizontal" VerticalAlignment="Center">
+          <StackPanel x:Name="WeatherGroup" Visibility="Collapsed" Orientation="Horizontal" VerticalAlignment="Center">
             <TextBlock Text=" " FontSize="14"/>
             <Path x:Name="WeatherIcon" Width="15" Height="15" Stretch="Uniform" Data="{StaticResource LucideSun}"
                   Stroke="#FFD76A" StrokeThickness="1.8" StrokeLineJoin="Round"
                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
-            <TextBlock x:Name="WeatherText" Text="28°C" Foreground="#D7D7DC" FontSize="13"
+            <TextBlock x:Name="WeatherText" Foreground="#D7D7DC" FontSize="13"
                        Margin="5,0,0,0" VerticalAlignment="Center" FontFamily="Segoe UI Variable Text, Segoe UI"
                        Typography.NumeralAlignment="Tabular"/>
-            <TextBlock x:Name="WeatherCond" Text="Clear" Foreground="{StaticResource IslandTextMuted}" FontSize="11"
+            <TextBlock x:Name="WeatherCond" MaxWidth="150" TextTrimming="CharacterEllipsis" Foreground="{StaticResource IslandTextMuted}" FontSize="11"
                        Margin="6,0,0,0" VerticalAlignment="Center"/>
           </StackPanel>
           <!-- Compact song pill: replaces weather while music plays -->

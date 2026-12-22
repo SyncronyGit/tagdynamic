@@ -30,8 +30,7 @@ public partial class MainWindow : Window
     private bool popupShown;   // transient session flag (popup mode only)
     private readonly WeatherService weather = new();
     private readonly MediaService media = new();
-    private readonly NotificationService notifs = new();
-    private readonly CancellationTokenSource cts = new();
+    private NotificationService? notifs;
 
     // --- smooth timeline state: extrapolate monotonically from the last
     // server sample; only snap on track change / real seek / pause.
@@ -64,6 +63,9 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         PillWrap.LayoutTransform = islandScale;
+        weather.Updated += UpdateWeather;
+        // Discard timers that elapsed while the app was closed without ringing on launch.
+        if (countdown.TryFinish(DateTime.UtcNow)) SettingsStore.Save();
         ApplySettings();
         syncUi = false;
         // Popup mode starts invisible: nothing to render until the hotkey pops it up.
@@ -96,14 +98,8 @@ public partial class MainWindow : Window
             // Popup mode: invisible from the very first frame (no flash at startup).
             if (!WantVisible) { BeginAnimation(OpacityProperty, null); Opacity = 0; Visibility = Visibility.Hidden; }
             PositionTopCenter();
-            _ = weather.StartAsync(cts.Token);
-            weather.Updated += w => Dispatcher.BeginInvoke(() => UpdateWeather(w));
-            _ = weather.RefreshAsync().ContinueWith(_ => { var l = weather.Last; if (l != null) Dispatcher.BeginInvoke(() => UpdateWeather(l)); });
-            notifs.Arrived += n => OnNotif(n);
-            _ = notifs.StartAsync();
             media.Changed += OnTrack;
             await media.StartAsync();
-            ResumeTimer();
             Dbg.Log($"render tier={RenderCapability.Tier >> 16} fastAnims={FastAnims}");
             if (WantVisible) AnimateIn();
         };
@@ -127,9 +123,22 @@ public partial class MainWindow : Window
         var btnVis = s.ShowControls ? Visibility.Visible : Visibility.Collapsed;
         PrevBtn.Visibility = PlayBtn.Visibility = NextBtn.Visibility = btnVis;
         ArtImage.Source = track?.Art;
-        _ = media.StartAsync();
-        if (s.NotificationsEnabled) _ = notifs.StartAsync();
+        if (s.IslandEnabled && s.NotificationsEnabled)
+        {
+            if (notifs == null)
+            {
+                notifs = new NotificationService();
+                notifs.Arrived += n => OnNotif(n);
+                _ = notifs.StartAsync();
+            }
+        }
+        else
+        {
+            notifs?.Dispose();
+            notifs = null;
+        }
         ReloadHotkey();
+        weather.ApplySettings(s);
         RefreshIdleMode();
         UpdateClock();
         if (weather.Last != null) UpdateWeather(weather.Last);
@@ -495,6 +504,7 @@ public partial class MainWindow : Window
     private void UpdateWeather(WeatherInfo w)
     {
         string key = WeatherIconKey(w.Condition);
+        RefreshIdleMode();
         WeatherIcon.Data = (Geometry)FindResource(key);
         WeatherIcon.Stroke = key is "LucideSun" or "LucideCloudLightning" ? WeatherWarm : WeatherCool;
         WeatherText.Text = WeatherService.FormatTemp(w.TempC);
@@ -515,7 +525,7 @@ public partial class MainWindow : Window
     private void RefreshIdleMode()
     {
         bool playing = track?.Playing == true;
-        bool showWx = SettingsStore.Current.ShowWeather && !playing;
+        bool showWx = weather.Last != null && !playing;
         MiniMusic.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
         WeatherGroup.Visibility = showWx ? Visibility.Visible : Visibility.Collapsed;
         MusicDot.Visibility = track != null && !playing ? Visibility.Visible : Visibility.Collapsed;
@@ -536,74 +546,67 @@ public partial class MainWindow : Window
 
     // ---- countdown timer (native island timer: Windows exposes no API
     // for the Clock app's timers, so the island runs its own) ----
-    private DateTime? timerEndsAt;
-    private TimeSpan timerTotal;
+    private readonly Countdown countdown = new(SettingsStore.Current);
+    public event Action? TimerChanged;
+    public bool IsTimerPaused => countdown.Paused;
+    public bool HasTimer => countdown.Active;
+    public string TimerDisplay => TimerText.Text;
 
-    public bool IsTimerRunning => timerEndsAt.HasValue && timerEndsAt.Value > DateTime.UtcNow;
-    public TimeSpan TimerRemaining => IsTimerRunning ? timerEndsAt!.Value - DateTime.UtcNow : TimeSpan.Zero;
-
-    public void StartTimer(TimeSpan d)
+    public void StartTimer(TimeSpan duration)
     {
-        if (d <= TimeSpan.Zero || d.TotalHours > 24) return;
-        timerTotal = d;
-        timerEndsAt = DateTime.UtcNow + d;
-        SettingsStore.Current.TimerMinutes = d.TotalMinutes;
-        SettingsStore.Current.TimerEndsAtUtc = timerEndsAt;
-        SettingsStore.Save();
-        UpdateTimer();
-        MorphToContent();
+        if (countdown.Start(duration, DateTime.UtcNow)) SaveTimer();
+    }
+
+    public void ToggleTimerPause()
+    {
+        if (countdown.TogglePause(DateTime.UtcNow)) SaveTimer();
     }
 
     public void CancelTimer()
     {
-        timerEndsAt = null;
-        SettingsStore.Current.TimerEndsAtUtc = null;
+        countdown.Cancel();
+        SaveTimer();
+    }
+
+    private void SaveTimer()
+    {
         SettingsStore.Save();
         UpdateTimer();
         MorphToContent();
     }
 
-    private void ResumeTimer()
-    {
-        var ends = SettingsStore.Current.TimerEndsAtUtc;
-        if (ends.HasValue && ends.Value > DateTime.UtcNow)
-        {
-            timerEndsAt = ends.Value;
-            timerTotal = TimeSpan.FromMinutes(Math.Clamp(SettingsStore.Current.TimerMinutes, 1, 1440));
-            UpdateTimer();
-        }
-        else if (ends.HasValue)
-        {
-            SettingsStore.Current.TimerEndsAtUtc = null;
-            SettingsStore.Save();
-        }
-    }
-
     private void UpdateTimer()
     {
-        if (IsTimerRunning)
+        var now = DateTime.UtcNow;
+        if (countdown.TryFinish(now))
         {
-            TimerGroup.Visibility = Visibility.Visible;
-            TimerText.Text = MediaService.Fmt(TimerRemaining);
-        }
-        else
-        {
-            if (timerEndsAt.HasValue) FinishTimer(); // reached zero since last tick
+            SettingsStore.Save();
             TimerGroup.Visibility = Visibility.Collapsed;
+            TimerChanged?.Invoke();
+            FinishTimer();
+            return;
         }
+        TimerGroup.Visibility = countdown.Active ? Visibility.Visible : Visibility.Collapsed;
+        if (countdown.Active)
+        {
+            // Round up so the final second reads 0:01 all the way to the alarm.
+            var seconds = Math.Ceiling(countdown.Remaining(now).TotalSeconds);
+            TimerText.Text = (countdown.Paused ? "Paused " : "") + MediaService.Fmt(TimeSpan.FromSeconds(seconds));
+        }
+        TimerChanged?.Invoke();
     }
 
     private void FinishTimer()
     {
-        timerEndsAt = null;
-        SettingsStore.Current.TimerEndsAtUtc = null;
-        SettingsStore.Save();
         _ = Task.Run(() =>
         {
             try { for (int i = 0; i < 3; i++) { Console.Beep(880, 320); Thread.Sleep(180); } } catch { }
         });
-        OnNotif(new IslandNotification("Timer", "Time's up",
-            $"Your {MediaService.Fmt(timerTotal)} timer finished.", DateTime.Now));
+        if (!SettingsStore.Current.IslandEnabled) return;
+        var total = TimeSpan.FromMinutes(SettingsStore.Current.TimerMinutes);
+        OnNotif(new IslandNotification("Timer", "Time’s up",
+            $"Your {MediaService.Fmt(total)} timer finished.", DateTime.Now), force: true);
+        RestartHideClock();
     }
 
     // ---- media ----
@@ -805,10 +808,8 @@ public partial class MainWindow : Window
     private void OnNotif(IslandNotification n, bool force = false)
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => OnNotif(n, force)); return; }
-        Dbg.Log($"island received app=[{n.AppName}] title=[{n.Title}]");
         if (!SettingsStore.Current.NotificationsEnabled && !force) return;
-        // Only a live session shows the island — unless this is an explicit
-        // preview, which wakes it so the user can actually see it.
+        // Local alarms and explicit previews can wake a hidden island.
         if (!popupShown)
         {
             if (!force) { Dbg.Log("notification suppressed: island is hidden"); return; }
@@ -1059,7 +1060,11 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         try { UnregisterHotKey(new WindowInteropHelper(this).Handle, HOTKEY_ID); } catch { }
-        cts.Cancel(); media.Dispose(); base.OnClosed(e);
+        clock.Stop();
+        notifs?.Dispose();
+        weather.Dispose();
+        media.Dispose();
+        base.OnClosed(e);
     }
 
     private const int GWL_EXSTYLE = -20;

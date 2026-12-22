@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Windows.Automation;
 using Windows.UI.Notifications;
@@ -8,37 +7,49 @@ namespace DynIsland;
 
 public record IslandNotification(string AppName, string Title, string Body, DateTime Time);
 
-public class NotificationService
+public sealed class NotificationService : IDisposable
 {
     public event Action<IslandNotification>? Arrived;
 
     private string lastKey = "";
     private DateTime lastAt = DateTime.MinValue;
+    private readonly CancellationTokenSource stop = new();
+    private UserNotificationListener? listener;
     private bool started;
+
+    public void Dispose()
+    {
+        if (stop.IsCancellationRequested) return;
+        stop.Cancel();
+        if (listener != null)
+        {
+            try { listener.NotificationChanged -= OnChanged; }
+            catch (Exception ex) { Dbg.Log("notification unsubscribe failed: " + ex.Message); }
+        }
+        Arrived = null;
+    }
 
     public async Task StartAsync()
     {
-        if (started) return; // idempotent: safe to call from ApplySettings
-        if (!SettingsStore.Current.NotificationsEnabled) return;
-        Dbg.Log($"start enabled={SettingsStore.Current.NotificationsEnabled}");
+        if (started || stop.IsCancellationRequested) return;
         started = true;
 
         // Path 1 (best effort): official API. Requires package identity +
         // userNotificationListener capability, so it silently fails for a plain
         // unpackaged exe — the UIA watcher below is the real workhorse.
-        UserNotificationListener? listener = null;
         try
         {
-            listener = UserNotificationListener.Current;
-            var access = await listener.RequestAccessAsync();
+            var source = UserNotificationListener.Current;
+            var access = await source.RequestAccessAsync();
+            if (stop.IsCancellationRequested) return;
             Dbg.Log($"UserNotificationListener access={access}");
             if (access == UserNotificationListenerAccessStatus.Allowed)
             {
-                try { listener.NotificationChanged += OnChanged; Dbg.Log("UserNotificationListener subscribed"); }
+                try { source.NotificationChanged += OnChanged; listener = source; }
                 catch (Exception ex)
                 {
                     Dbg.Log("event subscribe failed, using poll fallback: " + ex.ToString().Split('\n')[0]);
-                    _ = Task.Run(() => PollLoop(listener));
+                    _ = Task.Run(() => PollLoop(source));
                 }
             }
         }
@@ -48,8 +59,9 @@ public class NotificationService
         // access required; works for any unpackaged desktop app.
         // Two halves: event watcher (instant) + 1.2 s top-level snapshot poll
         // (catches toasts whose open event we missed, or windows the shell reuses).
-        try { _ = Task.Run(WatchToasts); } catch (Exception ex) { Dbg.Log("WatchToasts launch failed: " + ex.Message); }
-        try { _ = Task.Run(ToastPollLoop); } catch (Exception ex) { Dbg.Log("ToastPollLoop launch failed: " + ex.Message); }
+        if (!stop.IsCancellationRequested)
+            _ = Task.Factory.StartNew(WatchToasts, CancellationToken.None,
+                TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     // ---------- Path 1: UserNotificationListener ----------
@@ -60,7 +72,7 @@ public class NotificationService
     {
         try
         {
-            if (e.ChangeKind != UserNotificationChangedKind.Added) return;
+            if (stop.IsCancellationRequested || e.ChangeKind != UserNotificationChangedKind.Added) return;
             var n = sender.GetNotification(e.UserNotificationId);
             if (n == null) return;
             lock (gate)
@@ -77,17 +89,18 @@ public class NotificationService
     private async Task PollLoop(UserNotificationListener listener)
     {
         bool baselined = false;
-        while (true)
+        while (!stop.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(3000);
+                await Task.Delay(3000, stop.Token);
                 IReadOnlyList<UserNotification> list;
                 try { list = await listener.GetNotificationsAsync(NotificationKinds.Toast); }
                 catch (Exception ex) { Dbg.Log("poll query failed: " + ex.ToString().Split('\n')[0]); return; }
                 int fresh = 0;
                 foreach (var n in list)
                 {
+                    if (stop.IsCancellationRequested) return;
                     bool dup;
                     lock (gate)
                     {
@@ -102,6 +115,7 @@ public class NotificationService
                 baselined = true;
                 if (fresh > 0) Dbg.Log($"poll: {list.Count} total, {fresh} new");
             }
+            catch (OperationCanceledException) { return; }
             catch (Exception ex) { Dbg.Log("poll loop: " + ex.ToString().Split('\n')[0]); return; }
         }
     }
@@ -133,32 +147,40 @@ public class NotificationService
     // ---------- Path 2: UI Automation toast watcher ----------
     private void WatchToasts()
     {
+        // UI Automation requires subscription and removal on the same MTA thread.
+        var opened = new AutomationEventHandler(OnWindowOpened);
+        var changed = new StructureChangedEventHandler(OnWindowOpened);
         try
         {
-            Automation.AddAutomationEventHandler(
-                WindowPattern.WindowOpenedEvent,
-                AutomationElement.RootElement,
-                TreeScope.Children,
-                OnWindowOpened);
-            // Backup trigger: some shells surface popups via structure changes.
-            Automation.AddStructureChangedEventHandler(
-                AutomationElement.RootElement,
-                TreeScope.Children,
-                OnWindowOpened);
-            Dbg.Log("uia watchers registered");
+            if (stop.IsCancellationRequested) return;
+            try
+            {
+                var root = AutomationElement.RootElement;
+                Automation.AddAutomationEventHandler(WindowPattern.WindowOpenedEvent, root, TreeScope.Children, opened);
+                Automation.AddStructureChangedEventHandler(root, TreeScope.Children, changed);
+            }
+            catch (Exception ex) { Dbg.Log("uia watchers failed: " + ex.Message); }
+
+            while (!stop.Token.WaitHandle.WaitOne(1200)) ScanTopLevel();
         }
-        catch (Exception ex) { Dbg.Log("uia watchers failed: " + ex.Message); }
+        finally
+        {
+            try { Automation.RemoveAutomationEventHandler(WindowPattern.WindowOpenedEvent, AutomationElement.RootElement, opened); }
+            catch { }
+            try { Automation.RemoveStructureChangedEventHandler(AutomationElement.RootElement, changed); }
+            catch { }
+        }
     }
 
     private void OnWindowOpened(object? sender, AutomationEventArgs e)
     {
         try
         {
-            if (sender is not AutomationElement el) return;
+            if (stop.IsCancellationRequested || sender is not AutomationElement el) return;
             // Read on a worker thread after a beat: content populates just after open.
             _ = Task.Run(async () =>
             {
-                await Task.Delay(450);
+                await Task.Delay(450, stop.Token);
                 TryReadToast(el);
             });
         }
@@ -170,24 +192,15 @@ public class NotificationService
     {
         try
         {
+            if (stop.IsCancellationRequested) return false;
             string cls;
             System.Windows.Rect rect;
-            int pid;
             try
             {
                 cls = el.Current.ClassName ?? "";
                 rect = el.Current.BoundingRectangle;
-                pid = el.Current.ProcessId;
             }
             catch { return false; } // window already gone
-
-            string proc;
-            try { using var p = Process.GetProcessById(pid); proc = p.ProcessName; }
-            catch { return false; }
-
-            // Log every new small window so we can see what toasts look like here.
-            if (rect.Width < 700 && rect.Height < 600)
-                Dbg.Log($"window class={cls} proc={proc} size={rect.Width:F0}x{rect.Height:F0}");
 
             // Toast popups are small borderless XAML windows. Win10 uses
             // CoreWindow; Win11 may host them in an Explorer XAML island.
@@ -202,7 +215,6 @@ public class NotificationService
                 .Where(t => t.Length > 0 && t.Length <= 300)
                 .Distinct()
                 .ToList();
-            Dbg.Log($"toast candidate proc={proc} texts={texts.Count} first=[{string.Join(" | ", texts.Take(3))}]");
             if (texts.Count < 2) return false;
 
             // Trailing timestamp ("10:42 AM", "now") is chrome, not content.
@@ -233,15 +245,6 @@ public class NotificationService
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
 
-    private async Task ToastPollLoop()
-    {
-        while (true)
-        {
-            try { await Task.Delay(1200); ScanTopLevel(); }
-            catch { }
-        }
-    }
-
     /// <summary>Snapshots top-level windows and reads any toast-shaped popup
     /// docked bottom-right (where Win10/11 show notification toasts).
     /// Geometry-first so it works whatever host class the shell uses.</summary>
@@ -258,6 +261,7 @@ public class NotificationService
             {
                 try
                 {
+                    if (stop.IsCancellationRequested) return;
                     if (!IsWindowVisible(h)) continue;
                     if (!GetWindowRect(h, out var r)) continue;
                     int w = r.Right - r.Left, hh = r.Bottom - r.Top;
@@ -298,6 +302,7 @@ public class NotificationService
     // ---------- shared emit with cross-source dedupe ----------
     private void Emit(string app, string title, string body)
     {
+        if (stop.IsCancellationRequested) return;
         app = Trunc(app.Trim(), 28);
         title = Trunc(title.Trim(), 80);
         body = Trunc(body.Trim(), 140);
@@ -309,7 +314,6 @@ public class NotificationService
             if (key == lastKey && (now - lastAt).TotalSeconds < 4) return;
             lastKey = key; lastAt = now;
         }
-        Dbg.Log($"emit app=[{app}] title=[{title}]");
         App.Current?.Dispatcher.BeginInvoke(() =>
             Arrived?.Invoke(new IslandNotification(app, title, body, DateTime.Now)));
     }
