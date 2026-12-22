@@ -38,7 +38,7 @@
       <Setter Property="Cursor" Value="Hand"/><Setter Property="Focusable" Value="False"/>
       <Setter Property="Foreground" Value="#9C9CA5"/>
       <Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
@@ -86,7 +86,7 @@
     <!-- Label under a round toggle, and small field labels / hints. -->
     <Style x:Key="CcLabel" TargetType="TextBlock">
       <Setter Property="Foreground" Value="#8E8E96"/><Setter Property="FontSize" Value="11"/>
-      <Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="TextAlignment" Value="Center"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="TextAlignment" Value="Left"/>
       <Setter Property="Margin" Value="0,4,0,0"/>
     </Style>
     <Style x:Key="Fld" TargetType="TextBlock">
@@ -107,20 +107,28 @@
       <Setter Property="CornerRadius" Value="20"/><Setter Property="Padding" Value="18,12"/>
     </Style>
 
+    <!-- Every input shares one fill and one rounding, enabled or not: only the
+         text greys out when a field is disabled, so nothing looks off-colour. -->
     <Style TargetType="TextBox">
       <Setter Property="Background" Value="#1B1B21"/>
       <Setter Property="Foreground" Value="White"/>
       <Setter Property="CaretBrush" Value="White"/>
       <Setter Property="SelectionBrush" Value="#1ED760"/>
       <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Padding" Value="8,5"/>
+      <Setter Property="Padding" Value="9,5"/>
       <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <ScrollViewer x:Name="PART_ContentHost" Margin="0" VerticalAlignment="Center"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
       <Style.Triggers>
-        <!-- Disabled fields stay visible as a sunken, empty slot instead of
-             fading into the tile (opacity dimming made them disappear). -->
         <Trigger Property="IsEnabled" Value="False">
-          <Setter Property="Background" Value="#0E0E12"/>
-          <Setter Property="Foreground" Value="#5A5A63"/>
+          <Setter Property="Foreground" Value="#6B6B74"/>
         </Trigger>
       </Style.Triggers>
     </Style>
@@ -187,11 +195,13 @@
 
           <!-- ISLAND -->
           <Border Grid.Row="0" Grid.Column="0" Margin="0,0,14,10" Style="{StaticResource Tile}">
-            <StackPanel>
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
               <TextBlock Text="ISLAND" Style="{StaticResource TileTitle}"/>
+              <StackPanel Grid.Row="1" VerticalAlignment="Center">
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <StackPanel Width="82">
+                <StackPanel Width="76">
                   <CheckBox x:Name="C_Enabled" AutomationProperties.Name="Enable island" Style="{StaticResource CcToggle}">
                     <Path Data="{StaticResource GPower}" Width="18" Height="18" Stretch="Uniform" StrokeThickness="2"
                           StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -225,17 +235,20 @@
                 <TextBlock Text="Hotkey" Style="{StaticResource Fld}" VerticalAlignment="Center"/>
                 <TextBox x:Name="T_Hotkey" Width="150" Margin="12,0,0,0" VerticalAlignment="Center"/>
               </StackPanel>
-              <TextBlock Text="Press the hotkey any time to toggle the island." Style="{StaticResource Hint}" Margin="0,6,0,0"/>
+              <TextBlock x:Name="T_HotkeyHint" Text="Press the hotkey any time to toggle the island." Style="{StaticResource Hint}" Margin="0,6,0,0"/>
               <TextBlock x:Name="T_HotkeyStatus" Foreground="#E06C5A" FontSize="11" Margin="0,5,0,0" Visibility="Collapsed"/>
             </StackPanel>
+            </Grid>
           </Border>
 
           <!-- TIME -->
           <Border Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" Style="{StaticResource Tile}">
-            <StackPanel>
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
               <TextBlock Text="TIME" Style="{StaticResource TileTitle}"/>
+              <StackPanel Grid.Row="1" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal">
-                <StackPanel Width="82">
+                <StackPanel Width="76">
                   <CheckBox x:Name="C_ShowTime" AutomationProperties.Name="Show time" Style="{StaticResource CcToggle}" Checked="TimeParent_Changed" Unchecked="TimeParent_Changed">
                     <Path Data="{StaticResource GClock}" Width="18" Height="18" Stretch="Uniform" StrokeThickness="2"
                           StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -243,24 +256,27 @@
                   </CheckBox>
                   <TextBlock Text="Show time" Style="{StaticResource CcLabel}"/>
                 </StackPanel>
-                <StackPanel Width="82">
+                <StackPanel Width="76">
                   <CheckBox x:Name="C_24h" AutomationProperties.Name="24-hour format" Content="24H" Style="{StaticResource CcToggle}"/>
                   <TextBlock Text="24-hour" Style="{StaticResource CcLabel}"/>
                 </StackPanel>
-                <StackPanel Width="82">
+                <StackPanel Width="76">
                   <CheckBox x:Name="C_Sec" AutomationProperties.Name="Show seconds" Content="SEC" Style="{StaticResource CcToggle}"/>
                   <TextBlock Text="Seconds" Style="{StaticResource CcLabel}"/>
                 </StackPanel>
               </StackPanel>
             </StackPanel>
+            </Grid>
           </Border>
 
           <!-- WEATHER -->
           <Border Grid.Row="1" Grid.Column="0" Margin="0,0,14,10" Style="{StaticResource Tile}">
-            <StackPanel>
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
               <TextBlock Text="WEATHER" Style="{StaticResource TileTitle}"/>
+              <StackPanel Grid.Row="1" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal">
-                <StackPanel Width="82">
+                <StackPanel Width="76">
                   <CheckBox x:Name="C_ShowWx" AutomationProperties.Name="Show weather" Style="{StaticResource CcToggle}" Checked="WxParent_Changed" Unchecked="WxParent_Changed">
                     <Path Data="{StaticResource GCloud}" Width="18" Height="18" Stretch="Uniform" StrokeThickness="2"
                           StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -268,7 +284,7 @@
                   </CheckBox>
                   <TextBlock Text="Weather" Style="{StaticResource CcLabel}"/>
                 </StackPanel>
-                <StackPanel Width="82">
+                <StackPanel Width="76">
                   <CheckBox x:Name="C_AutoLoc" AutomationProperties.Name="Automatic location" Style="{StaticResource CcToggle}" Checked="LocMode_Changed" Unchecked="LocMode_Changed">
                     <Path Data="{StaticResource GPin}" Width="18" Height="18" Stretch="Uniform" StrokeThickness="2"
                           StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -276,7 +292,7 @@
                   </CheckBox>
                   <TextBlock Text="Auto location" Style="{StaticResource CcLabel}"/>
                 </StackPanel>
-                <StackPanel Width="82">
+                <StackPanel Width="76">
                   <CheckBox x:Name="C_F" AutomationProperties.Name="Fahrenheit" Content="&#x00B0;F" Style="{StaticResource CcToggle}"/>
                   <TextBlock Text="Fahrenheit" Style="{StaticResource CcLabel}"/>
                 </StackPanel>
@@ -292,14 +308,17 @@
               </StackPanel>
               <TextBlock Text="City name, or &#x201C;lat, lon&#x201D; coordinates." Style="{StaticResource Hint}" Margin="0,6,0,0"/>
             </StackPanel>
+            </Grid>
           </Border>
 
           <!-- MEDIA -->
           <Border Grid.Row="1" Grid.Column="1" Margin="0,0,0,10" Style="{StaticResource Tile}">
-            <StackPanel>
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
               <TextBlock Text="MEDIA" Style="{StaticResource TileTitle}"/>
+              <StackPanel Grid.Row="1" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal">
-                <StackPanel Width="82">
+                <StackPanel Width="76">
                   <CheckBox x:Name="C_Controls" AutomationProperties.Name="Playback controls" Style="{StaticResource CcToggle}">
                     <Path Data="{StaticResource GMusic}" Width="18" Height="18" Stretch="Uniform" StrokeThickness="2"
                           StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -310,14 +329,17 @@
               </StackPanel>
               <TextBlock Text="Album artwork is always shown." Style="{StaticResource Hint}" Margin="0,10,0,0"/>
             </StackPanel>
+            </Grid>
           </Border>
 
           <!-- ALERTS -->
           <Border Grid.Row="2" Grid.Column="0" Margin="0,0,14,0" Style="{StaticResource Tile}">
-            <StackPanel>
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
               <TextBlock Text="ALERTS" Style="{StaticResource TileTitle}"/>
+              <StackPanel Grid.Row="1" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal">
-                <StackPanel Width="82">
+                <StackPanel Width="76">
                   <CheckBox x:Name="C_Notif" AutomationProperties.Name="Notifications" Style="{StaticResource CcToggle}" Checked="NotifParent_Changed" Unchecked="NotifParent_Changed">
                     <Path Data="{StaticResource GBell}" Width="18" Height="18" Stretch="Uniform" StrokeThickness="2"
                           StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -332,12 +354,15 @@
                 <TextBlock Text="seconds" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="9,0,0,0"/>
               </StackPanel>
             </StackPanel>
+            </Grid>
           </Border>
 
           <!-- TIMER -->
           <Border Grid.Row="2" Grid.Column="1" Style="{StaticResource Tile}">
-            <StackPanel>
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
               <TextBlock Text="TIMER" Style="{StaticResource TileTitle}"/>
+              <StackPanel Grid.Row="1" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal">
                 <TextBlock Text="Minutes" Style="{StaticResource Fld}" VerticalAlignment="Center"/>
                 <TextBox x:Name="T_TimerMin" Width="54" Margin="12,0,0,0" VerticalAlignment="Center"/>
@@ -348,6 +373,7 @@
               </StackPanel>
               <TextBlock x:Name="T_TimerStatus" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
             </StackPanel>
+            </Grid>
           </Border>
         </Grid>
       </ScrollViewer>

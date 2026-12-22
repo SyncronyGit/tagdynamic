@@ -72,10 +72,14 @@ public partial class SettingsWindow : Window
         var s = SettingsStore.Current;
         s.IslandEnabled = C_Enabled.IsChecked == true;
         s.IslandScale = S_Scale.Value; s.IslandOpacity = S_Opacity.Value;
+        // The error takes the hint's line instead of adding one, so the tile
+        // never grows past the window (a scrollbar would appear).
         T_HotkeyStatus.Visibility = Visibility.Collapsed;
+        T_HotkeyHint.Visibility = Visibility.Visible;
         if (!MainWindow.TryParseHotkey(T_Hotkey.Text, out uint hm, out uint hk))
         {
             T_HotkeyStatus.Text = "Use e.g. Ctrl+Shift+D (modifiers + letter, digit, or F-key).";
+            T_HotkeyHint.Visibility = Visibility.Collapsed;
             T_HotkeyStatus.Visibility = Visibility.Visible;
             T_Hotkey.Text = MainWindow.HotkeyText(s.HotkeyMods, s.HotkeyVk);
             return;
@@ -104,6 +108,7 @@ public partial class SettingsWindow : Window
         if (!island.HotkeyActive)
         {
             T_HotkeyStatus.Text = "That hotkey is taken by another app — pick a different one.";
+            T_HotkeyHint.Visibility = Visibility.Collapsed;
             T_HotkeyStatus.Visibility = Visibility.Visible;
             return;
         }
