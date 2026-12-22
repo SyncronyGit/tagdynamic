@@ -38,7 +38,6 @@ public partial class App : System.Windows.Application
         menu.Items.Add("Exit", null, (_, _) => { tray.Visible = false; Shutdown(); });
         ThemeMenuItems(menu);
         tray.ContextMenuStrip = menu;
-        tray.DoubleClick += (_, _) => new SettingsWindow(island).Show();
     }
 
     /// <summary>Island-matching dark theme for the WinForms tray menu

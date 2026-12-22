@@ -208,11 +208,6 @@ public partial class MainWindow : Window
         SettingsStore.Save();
     }
 
-    private void OpenSettings_Click(object sender, RoutedEventArgs e)
-    {
-        new SettingsWindow(this).Show();
-    }
-
     private void Gear_Click(object sender, RoutedEventArgs e)
     {
         Show(State.Settings);
