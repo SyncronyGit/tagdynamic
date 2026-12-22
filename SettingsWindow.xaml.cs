@@ -17,7 +17,7 @@ public partial class SettingsWindow : Window
         C_24h.IsChecked = s.Use24Hour; C_Sec.IsChecked = s.ShowSeconds; C_ShowTime.IsChecked = s.ShowTime;
         C_ShowWx.IsChecked = s.ShowWeather; C_AutoLoc.IsChecked = s.AutoLocation; T_Loc.Text = s.ManualLocation;
         C_F.IsChecked = s.UseFahrenheit; T_Refresh.Text = s.WeatherRefreshMinutes.ToString();
-        C_Music.IsChecked = s.MusicEnabled; C_Art.IsChecked = s.ShowArtwork; C_Controls.IsChecked = s.ShowControls;
+        C_Art.IsChecked = s.ShowArtwork; C_Controls.IsChecked = s.ShowControls;
         C_Notif.IsChecked = s.NotificationsEnabled; T_NotifSec.Text = s.NotificationSeconds.ToString();
         T_TimerMin.Text = s.TimerMinutes.ToString();
         // dark checkboxes readability
@@ -53,7 +53,7 @@ public partial class SettingsWindow : Window
         }
         s.UseFahrenheit = C_F.IsChecked == true;
         if (int.TryParse(T_Refresh.Text, out int m)) s.WeatherRefreshMinutes = Math.Clamp(m, 5, 180);
-        s.MusicEnabled = C_Music.IsChecked == true; s.ShowArtwork = C_Art.IsChecked == true; s.ShowControls = C_Controls.IsChecked == true;
+        s.ShowControls = C_Controls.IsChecked == true;
         s.NotificationsEnabled = C_Notif.IsChecked == true;
         if (int.TryParse(T_NotifSec.Text, out int n)) s.NotificationSeconds = Math.Clamp(n, 2, 30);
         SettingsStore.Save();
